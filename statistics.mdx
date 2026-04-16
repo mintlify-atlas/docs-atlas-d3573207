@@ -1,0 +1,64 @@
+---
+title: "Per-hymn usage statistics saved to stats.json"
+description: "Hymnal Browser Lite tracks query and launch counts per hymn with ISO 8601 timestamps, writing stats.json after every event for easy export and review."
+---
+
+Every time you search for or open a hymn, Hymnal Browser Lite records the activity in a local JSON file. These statistics accumulate across sessions and let you see which hymns you use most often. The data is written to disk immediately after each query or launch, so it is always up to date even if the app closes unexpectedly.
+
+## Where the stats file is stored
+
+```text
+%PROGRAMDATA%\MSDAC Systems\Hymnal Browser Lite\stats.json
+```
+
+## What is tracked
+
+Each hymn has its own entry in the stats file. The `Stat` class stores the following fields:
+
+| Field        | Type   | Description                                              |
+|--------------|--------|----------------------------------------------------------|
+| `id`         | string | Zero-padded hymn number (e.g. `"042"`)                   |
+| `name`       | string | Full hymn title as returned by the hymnal database       |
+| `launches`   | number | Total number of times the presentation was opened        |
+| `queries`    | number | Total number of times the hymn appeared in a search      |
+| `queriedAt`  | string | ISO 8601 timestamp of the most recent query              |
+| `launchedAt` | string | ISO 8601 timestamp of the most recent launch             |
+
+Timestamps use the format `yyyy-MM-ddTHH:mm:ssZ` (ISO 8601, UTC).
+
+## Example stats file
+
+```json
+[
+  {
+    "id": "042",
+    "name": "My Hope Is Built on Nothing Less",
+    "launches": 3,
+    "queries": 7,
+    "queriedAt": "2026-04-16T09:30:00Z",
+    "launchedAt": "2026-04-16T09:30:45Z"
+  }
+]
+```
+
+## How stats are updated
+
+- **On query**: When a hymn result is resolved from the search bar, `Stats.RecordQuery()` increments `queries`, updates `queriedAt`, and calls `Stats.Export()` to write the file.
+- **On launch**: When a presentation is opened, `Stats.RecordLaunch()` increments `launches`, updates `launchedAt`, and calls `Stats.Export()` to write the file.
+
+In-memory counters reset each session; the JSON file accumulates totals over time.
+
+## Corrupted stats file
+
+<Warning>
+  If `stats.json` cannot be parsed (for example, due to a truncated write), the app raises a `Stats.Corrupted` error and shows a prompt: **"There was an error loading hymnal statistics. Continue anyway?"**
+
+  - **Yes** — the app deletes the corrupted file (`Stats.CleanStatsFile()`), notifies you, and restarts.
+  - **No** — the app opens the stats folder so you can back up or inspect `stats.json`, then exits.
+
+  The file is **not** silently ignored — you must respond to the prompt before the app continues.
+</Warning>
+
+<Tip>
+  To share or back up your usage history, copy `stats.json` from `%PROGRAMDATA%\MSDAC Systems\Hymnal Browser Lite\` to another location. The file is plain JSON and can be opened in any text editor or imported into a spreadsheet application. Paste it back into the same directory to restore your history on a new machine.
+</Tip>

@@ -1,0 +1,106 @@
+---
+title: "Hymnal Browser Lite source code structure"
+description: "Directory layout and class responsibilities for the Hymnal Browser Lite AutoHotkey v2 codebase, from entry point to interface modules."
+---
+
+The project is organized as a single-entry-point AHKv2 script that `#Include`s every module in dependency order. All domain logic lives under `src/`, split into system services, data models, and interface widgets. Supporting binaries and build tooling sit alongside the source tree.
+
+## Directory layout
+
+```text
+main.ahk                               — entry point; includes all modules, calls System.Exec()
+src/
+  version.ahk                          — __VERSION constant (0.5.1)
+  software.ahk                         — Software/SW class: metadata, paths, UI constants
+  config.ahk                           — Config class: settings load/save
+  hymnal.ahk                           — HymnalDB class: .sda package parser
+  launcher.ahk                         — Launcher class: extract and run PPTX
+  session.ahk                          — Session/SES: ephemeral runtime state
+  stats.ahk                            — Stats/Stat classes: usage tracking
+  ui.ahk                               — UI class: orchestrates GUI and events
+  system/
+    args.ahk                           — AppArgs: CLI argument parser
+    system.ahk                         — System class: startup, directory verification
+    search.ahk                         — HymnSearchService: hymn lookup
+    errors.ahk                         — Errors class: centralized error handling
+    fileManagement.ahk                 — FileManagement: temp file cleanup
+    background.ahk                     — BackgroundThread: periodic monitoring
+    events.ahk                         — Events: system/launch/settings/search hooks
+    updater.ahk                        — Updater: GitHub release check and install
+    utils.ahk                          — utility helpers
+  interface/
+    mainmenu.ahk                       — main window layout
+    searchbar.ahk                      — search input widget logic
+    buttons.ahk                        — button wrappers
+    completer.ahk                      — suggestion dropdown window
+    contextMenu.ahk                    — right-click menu
+    settings.ahk                       — settings dialog (partial)
+bin/
+  7z.exe                               — bundled 7-Zip binary
+  7z.dll                               — 7-Zip DLL
+  Hymnal Browser Lite Updater.exe      — installer helper
+res/                                   — icons and images
+scripts/
+  compiler.ps1                         — Ahk2Exe build script
+  packager.ps1                         — release ZIP packager
+  updater-compiler.ps1                 — updater binary build script
+```
+
+## Module include order
+
+`main.ahk` includes modules in the following order, which reflects their dependency chain:
+
+1. `src/version.ahk`
+2. External libraries (AHK2ExtLib, KConfig, SevenZip, KLogger, GitHub)
+3. `src/software.ahk`
+4. `src/system/` modules (args → system → search → errors → fileManagement → background → events → updater → utils)
+5. `src/ui.ahk`
+6. `src/config.ahk`, `src/hymnal.ahk`, `src/launcher.ahk`, `src/session.ahk`, `src/stats.ahk`
+7. `src/interface/` widgets (mainmenu → searchbar → buttons → completer → contextMenu → settings)
+
+## Class responsibilities
+
+| Class | Responsibility |
+|-------|---------------|
+| `System` | Startup, directory verification, environment loading, exit and reload |
+| `UI` | Orchestrates all GUI elements, starts listener threads, wires event handlers |
+| `Config` | Loads and saves user settings; merges defaults from `Software` |
+| `HymnalDB` | Parses the `.sda` hymnal package and provides lookup helpers |
+| `Session` | Ephemeral runtime data: current hymn, query/launch counters, flags |
+| `Stats` | Records hymn queries and launches per session; persists `stats.json` |
+| `Updater` | GitHub release polling, download progress dialog, and install via helper binary |
+| `Errors` | Centralized error handling with named exit codes |
+| `Launcher` | Extracts PPTX from the hymnal archive and runs the presentation |
+| `FileManagement` | Temp folder housekeeping; removes oldest extracted files on a timer |
+| `HymnSearchService` | Translates free-text queries to structured hymn result objects |
+| `BackgroundThread` | Periodic window-state monitor and delayed UI state transitions |
+| `AppArgs` | Parses CLI switches (`-s`/`--slideshow`, `-q`/`--query`) at startup |
+
+## Interface widgets
+
+Classes under `src/interface/` implement individual GUI controls. Each exposes a `_NAME` property and a `__New` constructor. `UI.Setup()` instantiates all of them and stores each as a property of the `UI` class (e.g., `UI.MAIN`, `UI.SEARCH`, `UI.BTN`, `UI.CPLTR`, `UI.SETTINGS`).
+
+| Widget class | Property | Description |
+|---|---|---|
+| `UIMainMenu` | `UI.MAIN` | Main window labels, layout, and move support |
+| `UISearchBar` | `UI.SEARCH` | Search input control and result display logic |
+| `UIButtons` | `UI.BTN` | Launch and Clear button wrappers with state management |
+| `UICompleter` | `UI.CPLTR` | Transparent suggestion dropdown updated as the user types |
+| `UIContextMenu` | `UI.RCTX` | Right-click menu with dev-mode extras |
+| `UISettings` | `UI.SETTINGS` | Partial settings dialog with checkbox toggles |
+
+## Key constants in `Software`/`SW`
+
+`SW` is an alias for the `Software` class. Its static properties are used throughout the codebase as the single source of truth for paths and UI constants.
+
+| Constant | Value / description |
+|---|---|
+| `SW.NAME` | `"Hymnal Browser Lite"` |
+| `SW.VERSION` | Derived from `__VERSION` in `version.ahk` |
+| `SW.GITHUB_REPO` | `"msdacsystems/hymnalbrowser-lite"` |
+| `SW.FILE_LOG` | `app.log` (compiled) or `dev.log` (source mode) |
+| `SW.FILE_CONFIG` | `%PROGRAMDATA%\MSDAC Systems\Hymnal Browser Lite\settings.cfg` |
+| `SW.FILE_STATS` | `%PROGRAMDATA%\MSDAC Systems\Hymnal Browser Lite\stats.json` |
+| `SW.DIR_TEMP` | Temp extraction folder under the program data directory |
+| `SW.BG_REF_RATE` | `50` ms — refresh rate for all standard background threads |
+| `SW.CPLTR_MAX_ITEMS` | `6` — maximum items shown in the completer dropdown |

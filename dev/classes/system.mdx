@@ -1,0 +1,182 @@
+---
+title: "System class — bootstrapper and startup reference"
+description: "System.Exec() drives the full startup sequence: mode detection, directory verification, config load, hymnal scan, UI init, and updater setup."
+---
+
+The `System` class is the application bootstrapper for Hymnal Browser Lite. It is the first class
+invoked at runtime and is responsible for orchestrating every step of the startup sequence —
+from directory verification and configuration loading through hymnal scanning, UI initialization,
+and updater setup. It also exposes utility helpers for window management and process introspection.
+
+## Overview
+
+<CardGroup cols={2}>
+  <Card title="Entry point" icon="play">
+    `System.Exec()` is called from `main.ahk` and drives the full startup sequence.
+  </Card>
+  <Card title="Mode detection" icon="code">
+    `System.DEV_MODE` is `true` when the script runs uncompiled, enabling verbose logging and reload hooks.
+  </Card>
+  <Card title="Log file" icon="file-lines">
+    Writes to `app.log` (compiled) or `dev.log` (source) based on `A_IsCompiled`.
+  </Card>
+  <Card title="Reload support" icon="rotate">
+    `Events.System.Reload()` exits with code `10`; the caller may restart the process.
+  </Card>
+</CardGroup>
+
+## Static properties
+
+| Property | Type | Description |
+|---|---|---|
+| `DEV_MODE` | `boolean` | `true` when running as an uncompiled AHK script; `false` in the compiled executable. |
+| `STATE_CRASH` | `boolean` | Set to `true` if the application has encountered a fatal error. |
+| `STATE_INITIALIZED` | `boolean` | Set to `true` after `Exec()` completes successfully. |
+| `AHK_ID` | `string` | HWND of the main GUI window, assigned during UI initialization. |
+| `AHK_PID` | `string` | `"ahk_pid <pid>"` string for WinAPI calls. |
+| `AHK_EXE` | `string` | `"ahk_exe Hymnal Browser Lite.exe"` for WinAPI calls. |
+| `AHK_TITLE` | `string` | Regex window title `"^Hymnal Browser Lite$"` for WinAPI calls. |
+
+## Log file location
+
+`SW.FILE_LOG` resolves at startup based on whether the app is compiled:
+
+```ahk
+static FILE_LOG := (A_IsCompiled ? PathJoin(this.DIR_PROGRAM, "app.log") : "dev.log")
+```
+
+| Mode | Log file |
+|---|---|
+| Compiled executable | `%PROGRAMDATA%\MSDAC Systems\Hymnal Browser Lite\app.log` |
+| Running from source | `dev.log` (next to `main.ahk`) |
+
+## System.Exec()
+
+`System.Exec()` is the sole entry point called from `main.ahk`. It runs the full startup sequence
+and blocks until the application is ready to display its window.
+
+<Steps>
+  <Step title="Application mode detection">
+    Calls `System.PerformApplicationMode()`, which sets `System.DEV_MODE` from `!A_IsCompiled`.
+    In production mode, 7-Zip binaries and `secrets.env` are extracted to `A_Temp`. In
+    development mode, a reload hook is attached so that saving the script triggers a live restart.
+  </Step>
+  <Step title="Logger and config initialization">
+    Instantiates the global `Console` logger (`KLogger`) writing to `SW.FILE_LOG`, then
+    constructs the global `CF` (`Config`) object from `settings.cfg`. Verbose logging is
+    forced on in `DEV_MODE`; otherwise it respects `CF.MAIN.VERBOSE_LOG`.
+  </Step>
+  <Step title="Directory verification">
+    Calls `System.VerifyDirectories(false)`, which iterates `SW.DIRS` and creates any missing
+    directories. Missing-then-resolved counts are logged.
+  </Step>
+  <Step title="Requisite check">
+    Calls `System.VerifyRequisites()`, which reads the registry to locate `powerpnt.exe`. If
+    found, `SW.FILE_PRESENTER` is set to that path; otherwise it is left empty and PowerPoint
+    flags are ignored at launch time.
+  </Step>
+  <Step title="Environment and hymnal loading">
+    Loads `secrets.env` into the global `ENV` object (`Environments.Load`), then calls
+    `HymnalDB.ScanHymnal()` to populate the global `HYMNAL` map used throughout the app.
+  </Step>
+  <Step title="Session, stats, and UI setup">
+    Initializes the global `SES` session, the global `STS` stats tracker, and calls `UI.Setup()`
+    followed by `BackgroundThread.Setup()`.
+  </Step>
+  <Step title="Command-line argument handling">
+    Parses CLI arguments via `AppArgs.Parse()`. If a `--query` argument is present the app
+    resolves the hymn, launches it non-interactively, and exits without showing the UI.
+  </Step>
+  <Step title="Updater and window display">
+    Initializes the global `UPT` updater and calls `UI.Show()` with the last saved window
+    coordinates from `CF.WINDOW.XPOS` / `CF.WINDOW.YPOS`.
+  </Step>
+</Steps>
+
+```ahk
+; main.ahk – calls the bootstrapper
+System.Exec()
+```
+
+## System.PerformApplicationMode()
+
+Configures the runtime environment based on whether the app is compiled.
+
+```ahk
+static PerformApplicationMode() {
+    System.DEV_MODE := (!A_IsCompiled ? 1 : 0)
+    switch System.DEV_MODE {
+        case 0:
+            FileInstall("bin\7z.exe", A_Temp "\7z.exe", true)
+            FileInstall("bin\7z.dll", A_Temp "\7z.dll", true)
+            FileInstall("secrets.env", A_Temp "\secrets.env", true)
+        case 1:
+            Misc.HookReloadScript(1, , Events.System.Reload)
+    }
+}
+```
+
+<Note>
+  In development mode the reload hook calls `Events.System.Reload`, which exits the process
+  with code `10`. An external process watcher or AHK reload mechanism can detect this code
+  and relaunch the script automatically.
+</Note>
+
+## System.VerifyDirectories()
+
+Iterates every path in `SW.DIRS` and creates missing folders with `DirCreate()`.
+
+```ahk
+static VerifyDirectories(postponeLog := 0)
+```
+
+<ParamField path="postponeLog" type="boolean" default="false">
+  When `true`, log entries are deferred to the postponed-log queue instead of being written
+  immediately. Useful during early startup before the logger is fully configured.
+</ParamField>
+
+## System.VerifyRequisites()
+
+Checks for Microsoft Office PowerPoint via the Windows registry.
+
+```ahk
+static VerifyRequisites() {
+    try {
+        SW.FILE_POWERPOINT := RegRead(
+            "HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows"
+            "\CurrentVersion\App Paths\powerpnt.exe", ''
+        )
+        SW.FILE_PRESENTER := SW.FILE_POWERPOINT
+    } catch Error {
+        SW.FILE_PRESENTER := ''
+    }
+}
+```
+
+If PowerPoint is not found, `SW.FILE_PRESENTER` is set to an empty string. `Launcher.RunPresentation()`
+checks this value and falls back to a plain `Run()` call when it is empty.
+
+## Reload and exit
+
+| Method | Exit code | Effect |
+|---|---|---|
+| `Events.System.Exit(0)` | `0` | Clean shutdown |
+| `Events.System.Reload()` | `10` | Exits with code `10`; external watcher may restart the script |
+
+```ahk
+; Trigger a reload from anywhere in the codebase
+Events.System.Reload()
+```
+
+## Utility helpers
+
+| Method | Return | Description |
+|---|---|---|
+| `System.GetPID()` | `integer` | Current process ID via `DllCall("GetCurrentProcessId")` |
+| `System.IsActive()` | `1 \| 0` | Whether the main window is the active window |
+| `System.IsFocused()` | `1 \| 0` | Whether the mouse cursor is over the main window |
+| `System.IsOnModal()` | `1 \| 0` | Whether a modal dialog (`#32770`) is open |
+| `System.HasCrashed()` | `boolean` | Returns `System.STATE_CRASH` |
+| `System.SetActive()` | — | Activates the main window and sets `UI.ACTIVE := true` |
+| `System.MoveMain()` | — | Posts `WM_NCLBUTTONDOWN` to allow dragging the frameless window |
+| `System.FixCtrlBackspace(hwnd)` | — | Hooks `WM_KEYDOWN` to simulate word-delete on Ctrl+Backspace in Edit controls |

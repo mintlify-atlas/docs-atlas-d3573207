@@ -1,0 +1,108 @@
+---
+title: "Program flow and event lifecycle in Hymnal Browser Lite"
+description: "Step-by-step walkthrough of startup, hymn query handling, launch workflow, background operations, and shutdown in Hymnal Browser Lite."
+---
+
+This page traces the execution path of Hymnal Browser Lite from the moment the process starts to the point a hymn presentation is open on screen. It covers the startup sequence, the query-to-result pipeline, the extract-and-launch workflow, background monitoring, and clean shutdown.
+
+<Tip>
+  Run `main.ahk` directly (uncompiled) to enable developer mode. In this mode verbose logging is always active and log output is also written to stdout, which makes it straightforward to trace every step described below in real time.
+</Tip>
+
+## Startup sequence
+
+<Steps>
+  <Step title="Entry point">
+    `main.ahk` sets AHK directives (`#SingleInstance Force`, `SetTitleMatchMode`, etc.), loads all `#Include` modules, then calls `System.Exec()` as its final statement.
+  </Step>
+  <Step title="Application mode detection">
+    `System.PerformApplicationMode()` sets `System.DEV_MODE` based on `A_IsCompiled`. In compiled mode it extracts `7z.exe`, `7z.dll`, and `secrets.env` from the embedded resources to `%TEMP%`. In dev mode it hooks a script-reload shortcut.
+  </Step>
+  <Step title="Logger and config initialized">
+    A `KLogger` instance is created and assigned to the global `Console`. `Config()` is then instantiated as the global `CF`, loading `settings.cfg` or generating it with defaults if absent. Verbose logging is enabled based on `CF.MAIN.VERBOSE_LOG` or `System.DEV_MODE`.
+  </Step>
+  <Step title="Directory verification">
+    `System.VerifyDirectories()` walks `SW.DIRS` and creates any missing folders (program data, docs, temp). Missing entries are logged as warnings; creation failures are logged as errors but do not abort startup.
+  </Step>
+  <Step title="Requisites check">
+    `System.VerifyRequisites()` reads the registry to locate `powerpnt.exe`. If found, `SW.FILE_POWERPOINT` and `SW.FILE_PRESENTER` are set to its path. If not found, the launcher falls back to a plain `Run` command and ignores the launch-type setting.
+  </Step>
+  <Step title="Hymnal database scan">
+    `HymnalDB.ScanHymnal()` parses the bundled `hymns.sda` package and returns a populated `Map` stored as the global `HYMNAL`. This is the data source for all search queries.
+  </Step>
+  <Step title="Session and stats setup">
+    `Session.Setup()` creates the global `SES` with zeroed counters and empty state. `Stats.Setup()` loads or creates `stats.json` and assigns the result to the global `STS`.
+  </Step>
+  <Step title="UI instantiation">
+    `UI.Setup()` instantiates all interface widgets, calls `UI.ConnectEvents()` to wire event handlers, starts the listener timers via `UI.StartThreads()`, and registers keyboard hotkeys.
+  </Step>
+  <Step title="Background thread">
+    `BackgroundThread.Setup()` reflects over the class to find all public methods and registers each with `SetTimer` at `SW.BG_REF_RATE` (50 ms). The `__HymnStats` method is registered separately at 1000 ms.
+  </Step>
+  <Step title="Updater">
+    `Updater.Setup()` is called and stored as the global `UPT`. If `CF.MAIN.CHECK_UPDATES` is true it queries the GitHub releases API for `msdacsystems/hymnalbrowser-lite`. Pre-release tags are skipped.
+  </Step>
+  <Step title="Window shown">
+    `UI.Show(CF.WINDOW.XPOS, CF.WINDOW.YPOS)` displays the main window at the last saved coordinates. If the coordinates fall outside a safe screen region the window is centered instead. The AHK message loop then takes over.
+  </Step>
+</Steps>
+
+## Query handling
+
+When the user types or pastes text into the search bar, the `Events.Search.TextChanged` handler fires. It triggers two parallel paths: the completer dropdown scan and the detail retrieval.
+
+- `UI.CPLTR.ScanSearchBar()` updates the suggestion dropdown immediately.
+- `UI.SEARCH.RetrieveDetails()` calls `HymnSearchService.Query(text)`, which returns a result object with the following fields:
+
+| Field | Description |
+|-------|-------------|
+| `CT` | Content type of the matched hymn — `"EN"` or `"TL"` |
+| `IDX` | One-based index of the match within the `HYMNAL[CT]` arrays |
+| `NUM` | Three-digit hymn number string of the matched hymn |
+| `TTL` | Title of the matched hymn |
+| `EQ_CT` | Content type of the equivalent hymn in the other language |
+| `EQ_NUM` | Hymn number of the equivalent hymn (`0` if none) |
+| `EQ_TTL` | Title of the equivalent hymn (`"N/A"` if none) |
+| `REF` | Resolved three-digit reference number (output of `ToHymnNumber()`) |
+
+- The result is passed to `SearchBar._ProcessHymnResult()`, which refreshes the main window labels (hymn title, detail text, last-launched timestamp) and enables the Launch button.
+- `SES.ProcessSearchResult(result)` updates the session state: `CURR_NUM`, `FILENAME`, `HYMN_PATH`, and `LAUNCH_READY`.
+- The background thread's `__HymnStats` method (running at 1000 ms) detects a new unique hymn in `SES` and calls `STS.RecordQuery(NUM)`, which increments the query count in `stats.json`.
+
+## Launch workflow
+
+The launch sequence begins when the user clicks the Launch button or presses Enter. `Events.Launch.Click` verifies the window is active and the button is enabled, then delegates to `Launcher.Launch()`.
+
+- `FileManagement.EnsureTempFolderExists()` confirms the extraction directory is present.
+- `HYMN_ZIP.Extract(SES.HYMN_PATH, SW.DIR_TEMP)` extracts the target `.pptx` from the hymnal archive. Extraction errors are handled by `Launcher.HandleExtractError()`.
+- `Launcher.RunPresentation(filePath, launchType)` starts the presentation:
+  - If PowerPoint is detected: `Run powerpnt.exe /C <file>` (normal) or `/S <file>` (slideshow), controlled by `CF.LAUNCH.TYPE`.
+  - If PowerPoint is not detected: plain `Run <file>` using the system default handler.
+- `STS.RecordLaunch(SES.CURR_NUM)` is called and `stats.json` is written immediately.
+- `SetTimer(FileManagement.RemoveOldest, -3000)` schedules temp-file cleanup 3 seconds later.
+- The Launch button state is set to "Launched".
+
+<Note>
+  When `CF.LAUNCH.FOCUS_BACK` is `true`, `UI.SetActive()` is called after the presentation starts, returning keyboard focus to the Hymnal Browser Lite window. This is useful during services where the operator needs to queue the next hymn immediately after launching.
+</Note>
+
+## Background operations
+
+`BackgroundThread` runs two categories of periodic work:
+
+**Window listener (50 ms):** `BackgroundThread.WindowListener()` checks whether the main window gained or lost focus and calls `UI.SetActive()` or `UI.SetInactive()` accordingly. It also detects window moves and persists the new coordinates to `CF.WINDOW.XPOS`/`YPOS`.
+
+**Launch button state (50 ms):** `BackgroundThread.LaunchButton()` watches keyboard idle time. Once the user stops typing for 500 ms after a successful search, the button returns to "Ready" state. After a launch, it transitions to "Launched" at 750 ms idle.
+
+**Hymn statistics (1000 ms):** `BackgroundThread.__HymnStats()` implements a debounce timer (`SES.TME_QUERY`, initialized from `CF.TME_QUERY`). A query is recorded only when the current hymn changes and the debounce period has elapsed, preventing rapid typing from inflating query counts.
+
+**Updater:** The updater runs once during startup. If a newer release is found on GitHub, `Updater.RequestDownload()` prompts the user with a download dialog. The download runs independently; a successful install exits the main app with code `12`.
+
+## Shutdown
+
+`Events.System.Exit(exitCode)` is the single exit path for all shutdown scenarios:
+
+- **Normal close (code 0 or 2):** `FileManagement.CloseTemp()` removes temp files, `SES.EndSession()` logs session statistics, and `ExitApp(0)` terminates the process.
+- **Reload (code 10):** The log is flushed and `Reload()` is called, restarting the script.
+- **Updater launch (code 12):** The process exits so the updater helper can replace the executable.
+- **Error exit (any other code):** The exit code and reason are logged as an error before termination.

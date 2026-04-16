@@ -1,0 +1,56 @@
+---
+title: "Find hymns by number or keyword in English and Tagalog"
+description: "Type a hymn number or title fragment into Hymnal Browser Lite and get instant results from 474 SDA Philippine hymns in both English and Tagalog."
+---
+
+Hymnal Browser Lite lets you locate any hymn in the SDA Philippine hymnal instantly by typing a number or any part of a title. As you type, a transparent dropdown appears below the search bar showing up to six matching hymns. When you have the right one highlighted, press Enter or click **Launch** to open it.
+
+## The search bar
+
+The search bar (an `Edit` control in the main window) accepts two types of input:
+
+- **Hymn number** — enter a number such as `042`. Leading zeros are accepted; `42` and `042` resolve to the same hymn.
+- **Title keyword** — type any word or phrase from an English or Tagalog hymn title. Results update with every keystroke.
+
+`HymnSearchService.Query()` handles every lookup. It searches across both content types (`EN` and `TL`) and returns the first match, including the equivalent hymn in the other language.
+
+<Tip>
+Press **Ctrl+Backspace** at any time to clear the search field and start a new lookup without reaching for the mouse.
+</Tip>
+
+## The completer dropdown
+
+While you type, a transparent completer window appears directly below the search bar and lists matching hymns in real time.
+
+<Note>
+The completer shows a maximum of **6 results** at a time (`SW.CPLTR_MAX_ITEMS = 6`). If more hymns match your keyword, narrow your query to see a more specific list.
+</Note>
+
+The completer refreshes every **50 ms** (`SW.CPLTR_LIS_RATE = 50`), so results appear almost instantly as you type. Click any entry in the list or use the arrow keys to move the selection, then press Enter to confirm.
+
+## Bilingual results
+
+English and Tagalog hymns are stored as parallel indexes inside the hymnal database. When a match is found, the search service also retrieves the equivalent hymn in the other language.
+
+<Info>
+The **Detail** label in the main window shows both the matched hymn and its bilingual equivalent. For example, finding an English hymn (content type `EN`) also surfaces the corresponding Tagalog hymn number and title (`EQ_CT`, `EQ_NUM`, `EQ_TTL`), so you can confirm you have the right song regardless of which language you searched in.
+</Info>
+
+## Main window elements
+
+| Element | Type | Description |
+|---------|------|-------------|
+| Title label | Label | Displays "Hymnal Browser Lite" |
+| Version label | Label | Shows the current build tag |
+| Detail text | Label | Shows matched hymn info and bilingual equivalent |
+| Last launched label | Label | Timestamp of the most recently opened hymn |
+| Search bar | Edit | Accepts hymn numbers and keyword queries |
+| Clear button | Button | Erases the search field |
+| Launch button | Button | Opens the matched hymn; shows match count |
+
+## Keyboard shortcuts
+
+| Shortcut | Action |
+|----------|--------|
+| Ctrl+Backspace | Clear the search field |
+| Enter | Launch the selected hymn |

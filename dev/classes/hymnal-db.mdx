@@ -1,0 +1,238 @@
+---
+title: "HymnalDB — hymnal archive parser and lookup reference"
+description: "HymnalDB.ScanHymnal() opens the .sda archive, builds EN/TL/US indexes, and exposes split, validation, and name-lookup helpers used throughout the app."
+---
+
+`HymnalDB` is the database layer for Hymnal Browser Lite. It locates the `.sda` hymnal archive,
+opens it with the bundled 7-Zip wrapper, and builds the in-memory `HYMNAL` map that every other
+component uses for hymn lookups. All methods are static; the class is never instantiated directly.
+
+## Overview
+
+<CardGroup cols={2}>
+  <Card title="Archive format" icon="file-zipper">
+    Hymns are stored in a password-protected `.sda` zip archive. Each entry is a PPTX file named
+    with the pattern `CT NNN Title.pptx`.
+  </Card>
+  <Card title="Content types" icon="language">
+    Three content types are indexed: `EN` (English), `TL` (Tagalog), and `US` (user-personal).
+  </Card>
+  <Card title="Global HYMNAL map" icon="database">
+    `ScanHymnal()` returns the `HYMNAL` map assigned to the global variable and referenced
+    throughout the app.
+  </Card>
+  <Card title="Filename convention" icon="tag">
+    `EN 042 My Hope Is Built.pptx` — two-letter category, three-digit number, title, extension.
+  </Card>
+</CardGroup>
+
+## HymnalDB.SplitHymn()
+
+Parses a hymnal filename into its component parts.
+
+```ahk
+static SplitHymn(file) → Object
+```
+
+<ParamField path="file" type="string" required>
+  A bare filename from the archive, e.g. `"EN 042 My Hope Is Built.pptx"`. Do not pass a
+  full path.
+</ParamField>
+
+Returns a plain `Object` with four properties:
+
+<ResponseField name="CAT" type="string">
+  Content type: the first two characters of the filename. One of `"EN"`, `"TL"`, or `"US"`.
+</ResponseField>
+
+<ResponseField name="NUM" type="string | integer">
+  Hymn number string (`"042"`). If characters 4–6 are not digits (e.g. a folder entry), returns
+  `0`.
+</ResponseField>
+
+<ResponseField name="TTL" type="string">
+  Hymn title: characters 8 through the end of the name, with the 5-character extension (`.pptx`)
+  stripped — equivalent to `SubStr(file, 8, -5)`.
+</ResponseField>
+
+<ResponseField name="EXT" type="string">
+  File extension without the leading dot, e.g. `"pptx"` or `"sda"`. Empty string if the
+  filename has no extension.
+</ResponseField>
+
+```ahk
+hymn := HymnalDB.SplitHymn("EN 042 My Hope Is Built.pptx")
+MsgBox(hymn.CAT)  ; "EN"
+MsgBox(hymn.NUM)  ; "042"
+MsgBox(hymn.TTL)  ; "My Hope Is Built"
+MsgBox(hymn.EXT)  ; "pptx"
+```
+
+## HymnalDB._VerifyDatabase()
+
+Scans the configured hymnal package directories and sets `CF.__FILE_HYMNALDB` to the first
+matching path.
+
+```ahk
+static _VerifyDatabase()
+```
+
+The method searches the following directories **in order**, stopping at the first match:
+
+1. `A_ScriptDir` — the folder containing `main.ahk` or the compiled executable
+2. `SW.DIR_PROGRAM` — `%PROGRAMDATA%\MSDAC Systems\Hymnal Browser Lite`
+3. `SW.DIR_DOCS_PROGRAM` — `%DOCUMENTS%\MSDAC Systems\Hymnal Browser Lite`
+
+The filename searched for is `CF.HYMNAL.PACKAGE` (default: `"hymns.sda"`).
+
+<Warning>
+  If the package is not found in any directory, `_VerifyDatabase()` calls
+  `Errors.HymnsDB("AbsentPackage")`, which shows an error dialog and exits the process with
+  code `1`. Ensure `hymns.sda` is placed next to the executable or in one of the scanned
+  directories before startup.
+</Warning>
+
+```ahk
+; Called internally by ScanHymnal() — you do not call this directly.
+HymnalDB._VerifyDatabase()
+; On success: CF.__FILE_HYMNALDB is set to the full path of the archive.
+```
+
+## HymnalDB.ScanHymnal()
+
+Reads the hymnal archive and builds the global `HYMNAL` map. This is the primary method called
+during startup.
+
+```ahk
+static ScanHymnal() → Map
+```
+
+Internally, `ScanHymnal()` calls `_VerifyDatabase()`, then opens the archive via
+`SevenZip(CF.__FILE_HYMNALDB, ENV.PW_HYMNS, SW.BIN_ZIP, SW.FILE_ZIPDLL)`. The resulting
+`SevenZip` object is stored in the global `HYMN_ZIP` for later use by `Launcher`.
+
+### Returned HYMNAL map
+
+<ResponseField name="EN" type="Array[Array]">
+  Two-element array: `EN[1]` is an array of hymn number strings; `EN[2]` is a parallel array
+  of hymn titles. Indexed identically so that `EN[1][i]` and `EN[2][i]` describe the same hymn.
+</ResponseField>
+
+<ResponseField name="TL" type="Array[Array]">
+  Same structure as `EN` but for Tagalog hymns.
+</ResponseField>
+
+<ResponseField name="US" type="Array[Array]">
+  Same structure as `EN` but for user-personal hymns.
+</ResponseField>
+
+<ResponseField name="ALL_NUM" type="Array">
+  Sorted array of all hymn number strings across all three content types (duplicates possible
+  when EN and TL share a number).
+</ResponseField>
+
+<ResponseField name="ALL_TTL" type="Array">
+  Sorted array of all hymn titles across all content types.
+</ResponseField>
+
+<ResponseField name="HYMNS" type="Array">
+  Sorted array of combined `"NNN Title"` strings for all hymns, used by the autocomplete
+  completer.
+</ResponseField>
+
+<ResponseField name="TOTAL" type="Map">
+  Counts per content type and overall:
+  <Expandable title="TOTAL fields">
+    <ResponseField name="EN" type="integer">Number of English hymns.</ResponseField>
+    <ResponseField name="TL" type="integer">Number of Tagalog hymns.</ResponseField>
+    <ResponseField name="US" type="integer">Number of user-personal hymns.</ResponseField>
+    <ResponseField name="ALL" type="integer">Total entries in HYMNS array.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+```ahk
+; Called once during System.Exec()
+global HYMNAL := HymnalDB.ScanHymnal()
+
+; Access English hymn index
+enNums  := HYMNAL["EN"][1]   ; ["001", "002", ...]
+enTitls := HYMNAL["EN"][2]   ; ["Title A", "Title B", ...]
+
+; Total counts
+MsgBox(HYMNAL["TOTAL"]["EN"])   ; e.g. 695
+MsgBox(HYMNAL["TOTAL"]["ALL"])  ; e.g. 1390
+```
+
+## HymnalDB.ToHymnNumber()
+
+Zero-fills the leading numeric token of a query string to produce a three-digit hymn number.
+
+```ahk
+static ToHymnNumber(text) → string
+```
+
+<ParamField path="text" type="string" required>
+  Any string whose first space-delimited token begins with digits, e.g. `"42"`, `"042"`,
+  `"42 My Hope Is Built"`, or `"042 My Hope Is Built"`.
+</ParamField>
+
+Returns a three-character zero-padded string such as `"042"`.
+
+```ahk
+HymnalDB.ToHymnNumber("42")                    ; → "042"
+HymnalDB.ToHymnNumber("7")                     ; → "007"
+HymnalDB.ToHymnNumber("042 My Hope Is Built")  ; → "042"
+```
+
+## HymnalDB.IsValidHymn()
+
+Returns `true` if the query resolves to a hymn number that exists in the database.
+
+```ahk
+static IsValidHymn(hymn) → boolean
+```
+
+<ParamField path="hymn" type="string" required>
+  Raw query string — same format accepted by `ToHymnNumber()`.
+</ParamField>
+
+The method converts `hymn` with `ToHymnNumber()`, verifies the result matches `[0-9]{3}` via
+regex, and then confirms the number is present in `HYMNAL["ALL_NUM"]`.
+
+```ahk
+if HymnalDB.IsValidHymn("42") {
+    ; Hymn 042 is in the database
+}
+
+if !HymnalDB.IsValidHymn("999") {
+    ; No hymn with number 999 — skip
+}
+```
+
+## HymnalDB.GetHymnNameByNumber()
+
+Returns the title of a hymn given its three-digit number string.
+
+```ahk
+static GetHymnNameByNumber(number) → string
+```
+
+<ParamField path="number" type="string" required>
+  A three-digit zero-padded hymn number string, e.g. `"042"`.
+</ParamField>
+
+Searches `HYMNAL["HYMNS"]` for an entry whose leading number matches, then strips the number
+prefix and returns the bare title. Returns an empty string `""` if not found.
+
+```ahk
+name := HymnalDB.GetHymnNameByNumber("042")
+; → "My Hope Is Built"
+
+missing := HymnalDB.GetHymnNameByNumber("999")
+; → ""
+```
+
+<Note>
+  `GetHymnNameByNumber()` is called by `Stat.__New()` to populate the human-readable `name`
+  field in `stats.json`. Ensure `HYMNAL` is populated before instantiating `Stats`.
+</Note>

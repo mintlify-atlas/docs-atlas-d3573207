@@ -1,0 +1,191 @@
+---
+title: "Launcher class — PPTX extraction and presentation launch"
+description: "Launcher.Launch() extracts the hymn PPTX from the .sda archive via 7-Zip, opens it in PowerPoint with /C or /S flags, records stats, and schedules cleanup."
+---
+
+`Launcher` manages the full presentation launch pipeline for Hymnal Browser Lite. When the user
+presses the Launch button or triggers a launch from the command line, `Launcher.Launch()` ensures
+the temp folder exists, extracts the correct PPTX from the hymnal archive, opens it in
+PowerPoint (or a fallback application), records the launch in stats, and schedules cleanup of
+old temp files. All methods are static.
+
+## Overview
+
+<CardGroup cols={2}>
+  <Card title="Extraction" icon="file-export">
+    Hymns are extracted from the password-protected `.sda` archive to `SW.DIR_TEMP` using the
+    global `HYMN_ZIP` SevenZip object.
+  </Card>
+  <Card title="Presentation mode" icon="presentation-screen">
+    Supports normal open (`/C`) and slideshow (`/S`) PowerPoint flags, selectable per launch.
+  </Card>
+  <Card title="Fallback launch" icon="arrow-right-arrow-left">
+    When PowerPoint is not installed (`SW.FILE_PRESENTER` is empty), the file is opened with
+    the system default application via `Run()`.
+  </Card>
+  <Card title="Cleanup" icon="broom">
+    `FileManagement.RemoveOldest` is scheduled 3 seconds after launch to keep the temp folder
+    tidy.
+  </Card>
+</CardGroup>
+
+## Launcher.EnsureTempFolderExists()
+
+Creates the temp folder if it does not already exist.
+
+```ahk
+static EnsureTempFolderExists()
+```
+
+Checks `SW.DIR_TEMP` (`%PROGRAMDATA%\MSDAC Systems\Hymnal Browser Lite\temp`) with
+`IsFolderExists()` and calls `DirCreate()` if absent. Called at the start of every
+`Launch()` invocation.
+
+```ahk
+Launcher.EnsureTempFolderExists()
+```
+
+## Launcher.HandleExtractError()
+
+Dispatches a 7-Zip extraction error to the appropriate `Errors.Launcher` handler.
+
+```ahk
+static HandleExtractError(e)
+```
+
+<ParamField path="e" type="Error" required>
+  The caught `Error` object. The `e.Extra` field determines which error is raised:
+  `"Binary"` maps to `Errors.Launcher("AbsentBinary")`; `"Library"` maps to
+  `Errors.Launcher("AbsentLibrary")`; any other value falls through to `Errors.BaseError(e)`.
+</ParamField>
+
+<Warning>
+  Both `AbsentBinary` and `AbsentLibrary` are fatal errors — they display an error dialog and
+  terminate the application. `AbsentBinary` means `7z.exe` is missing from `A_Temp`;
+  `AbsentLibrary` means `7z.dll` is missing. In production builds these files are extracted by
+  `System.PerformApplicationMode()` on startup, so these errors should not occur under normal
+  conditions.
+</Warning>
+
+```ahk
+try {
+    Result := HYMN_ZIP.Extract(SES.HYMN_PATH, SW.DIR_TEMP)
+} catch Error as e {
+    Launcher.HandleExtractError(e)
+    return
+}
+```
+
+## Launcher.NotifyMissingFile()
+
+Shows a user-facing error message when the extracted file cannot be found on disk.
+
+```ahk
+static NotifyMissingFile()
+```
+
+Logs an error via `Console.Error()` and calls `Errors.Notify()` to display a message box
+informing the user that restarting the application may resolve the problem. The current
+hymn name (`SES.CURR_HYMN`) is included in the message.
+
+## Launcher.RunPresentation()
+
+Opens the extracted PPTX file in PowerPoint or the system default application.
+
+```ahk
+static RunPresentation(ExtractedFilePath, LaunchTypeOverride := false)
+```
+
+<ParamField path="ExtractedFilePath" type="string" required>
+  Absolute path to the extracted `.pptx` file in `SW.DIR_TEMP`.
+</ParamField>
+
+<ParamField path="LaunchTypeOverride" type="string | false" default="false">
+  A PowerPoint command-line flag (`"/C"` for normal, `"/S"` for slideshow) that takes
+  precedence over the user's configured `CF.LAUNCH.TYPE`. Pass `false` to use the config value.
+</ParamField>
+
+<Note>
+  Launch type precedence is: `LaunchTypeOverride` → `CF.LAUNCH.TYPE`. When `CF.LAUNCH.TYPE`
+  is `0` (default), PowerPoint opens normally (`/C`). When it is `1`, PowerPoint opens in
+  slideshow mode (`/S`). `LaunchTypeOverride` bypasses this entirely, which is how the
+  `--slideshow` CLI flag works.
+</Note>
+
+**With PowerPoint detected (`SW.FILE_PRESENTER` is set):**
+
+```ahk
+; Runs: "C:\...\POWERPNT.EXE" /C "C:\...\temp\EN 042 My Hope Is Built.pptx"
+Run(Format('{1} {2} "{3}"', SW.FILE_POWERPOINT, launchType, ExtractedFilePath))
+```
+
+**Without PowerPoint (`SW.FILE_PRESENTER` is empty):**
+
+```ahk
+; Opens with the Windows default .pptx handler (e.g. LibreOffice Impress)
+Run(ExtractedFilePath)
+```
+
+## Launcher.Launch()
+
+Runs the complete launch pipeline for the currently selected hymn.
+
+```ahk
+static Launch(LaunchTypeOverride := false)
+```
+
+<ParamField path="LaunchTypeOverride" type="string | false" default="false">
+  Forwarded directly to `RunPresentation()`. Typically `"/S"` when invoked from the
+  `--slideshow` CLI flag, or `false` for a normal UI-triggered launch.
+</ParamField>
+
+<Steps>
+  <Step title="Button state: Launching">
+    Sets the launch button to the "Launching" state via `UI.BTN.LaunchSetMode("Launching")` to
+    give immediate visual feedback.
+  </Step>
+  <Step title="Ensure temp folder">
+    Calls `Launcher.EnsureTempFolderExists()`.
+  </Step>
+  <Step title="Extract from archive">
+    Calls `HYMN_ZIP.Extract(SES.HYMN_PATH, SW.DIR_TEMP)`. On failure, delegates to
+    `Launcher.HandleExtractError()` and returns early.
+  </Step>
+  <Step title="Verify extracted file">
+    Checks that the extracted file exists at `SW.DIR_TEMP\SES.FILENAME`. If missing, calls
+    `Launcher.NotifyMissingFile()` and returns early.
+  </Step>
+  <Step title="Schedule temp cleanup">
+    Calls `SetTimer(FileManagement.RemoveOldest, -3000)` to delete the oldest temp file after
+    3 seconds.
+  </Step>
+  <Step title="Run presentation">
+    Calls `Launcher.RunPresentation(ExtractedFilePath, LaunchTypeOverride)`.
+  </Step>
+  <Step title="Record stats and update UI">
+    Increments `SES.COUNT_LAUNCH`, calls `STS.RecordLaunch(SES.CURR_NUM)`, and sets the
+    button to "Launched" via `UI.BTN.LaunchSetMode("Launched")`.
+  </Step>
+  <Step title="Focus return (optional)">
+    If `CF.LAUNCH.FOCUS_BACK` is `true`, calls `UI.SetActive()` and `System.SetActive()` to
+    return focus to the Hymnal Browser Lite window after PowerPoint opens.
+  </Step>
+</Steps>
+
+```ahk
+; Standard launch (respects CF.LAUNCH.TYPE)
+Launcher.Launch()
+
+; Force slideshow mode regardless of config
+Launcher.Launch("/S")
+
+; Force normal (presentation editing) mode
+Launcher.Launch("/C")
+```
+
+<Warning>
+  If extraction fails, `Launch()` returns without calling `RunPresentation()` or recording
+  stats. The button remains in the "Launching" state and will not reset automatically — the
+  user must perform a new query or restart the app. This is by design to prevent a misleading
+  "Launched" indicator after a failed extraction.
+</Warning>

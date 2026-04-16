@@ -1,0 +1,99 @@
+{
+  "projectType": "general",
+  "projectName": "Hymnal Browser Lite",
+  "projectDescription": "A portable Windows desktop app for quickly searching and launching SDA Philippine hymnal presentations by number or keyword.",
+  "theme": "almond",
+  "primaryColor": "#008dc9",
+  "lightColor": null,
+  "darkColor": null,
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "User Guide",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "installation",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Using the App",
+            "pages": [
+              "searching-hymns",
+              "launching-presentations",
+              "settings",
+              "command-line"
+            ]
+          },
+          {
+            "group": "Maintenance",
+            "pages": [
+              "auto-updater",
+              "statistics",
+              "troubleshooting"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Developer Reference",
+        "groups": [
+          {
+            "group": "Architecture",
+            "pages": [
+              "dev/overview",
+              "dev/code-structure",
+              "dev/program-flow"
+            ]
+          },
+          {
+            "group": "Core Classes",
+            "pages": [
+              "dev/classes/system",
+              "dev/classes/hymnal-db",
+              "dev/classes/search",
+              "dev/classes/launcher",
+              "dev/classes/stats"
+            ]
+          },
+          {
+            "group": "Configuration & Events",
+            "pages": [
+              "dev/configuration",
+              "dev/events",
+              "dev/error-handling"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Browse and search 474 hymns from the SDA Philippine Hymnal",
+    "Search by hymn number or title keyword (English and Tagalog)",
+    "Launch hymn presentations directly as PowerPoint slideshows",
+    "Portable — no installation required, runs from any folder",
+    "Built-in auto-updater with progress dialog via GitHub releases",
+    "Session usage statistics exported as JSON",
+    "Command-line switches for slideshow mode and non-interactive query"
+  ],
+  "publicApiSurface": [
+    "HymnSearchService.Query(query)",
+    "HymnalDB.ScanHymnal()",
+    "HymnalDB.SplitHymn(file)",
+    "HymnalDB.IsValidHymn(hymn)",
+    "HymnalDB.GetHymnNameByNumber(number)",
+    "Launcher.Launch(LaunchTypeOverride?)",
+    "Launcher.RunPresentation(ExtractedFilePath, LaunchTypeOverride?)",
+    "Stats.RecordQuery(hymn)",
+    "Stats.RecordLaunch(hymn)",
+    "Stats.Export()",
+    "Updater.CheckForUpdates(force?)",
+    "AppArgs.Parse()",
+    "Config.GetDefaults(includeHidden?, hiddenOnly?)",
+    "System.Exec()"
+  ]
+}

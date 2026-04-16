@@ -1,80 +1,72 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: "Search and launch your first hymn — Quickstart"
+description: "Open Hymnal Browser Lite, type a hymn number or title keyword, and press Enter to launch the PPTX in PowerPoint. The whole flow takes under ten seconds."
 ---
 
-## Get started in three steps
+Hymnal Browser Lite is designed to get from search to presentation as fast as possible. This guide walks you through opening the app, finding a hymn, and launching the slides — the entire flow takes under ten seconds once you know it.
 
-Get your documentation site running locally and make your first customization.
+<Steps>
+  <Step title="Open the application">
+    Double-click **Hymnal Browser Lite.exe** in the application folder. The main window appears — a compact panel with a search bar and a **Launch** button.
 
-### Step 1: Set up your local environment
+    On first run, the app generates its configuration file and scans the hymnal package before showing the window. Subsequent launches are faster.
+  </Step>
+  <Step title="Search for a hymn">
+    Click the search bar (it is focused automatically on launch) and type either:
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+    - A **hymn number** — for example, type `42` to find hymn 42, or `80` to find hymn 80
+    - A **title keyword** — for example, type `praise` or `puri` to find matching hymns in English or Tagalog
 
-### Step 2: Deploy your changes
+    As you type, the completer dropdown appears below the search bar and lists matching hymns.
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+    <Note>
+      The completer shows up to **6 results** at a time (`CPLTR_MAX_ITEMS = 6`). If more than 6 hymns match your keyword, narrow your search to see the specific hymn you want.
+    </Note>
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+    Examples of valid searches:
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+    | Input | What it matches |
+    |---|---|
+    | `42` | Hymn 42 by number |
+    | `80` | Hymn 80 by number |
+    | `praise` | All hymns with "praise" in the title |
+    | `puri` | Tagalog hymns containing "puri" |
+  </Step>
+  <Step title="Launch the presentation">
+    Once the hymn you want appears in the search bar or completer, press **Enter** or click **Launch**.
 
-### Step 3: Go live
+    The corresponding `.pptx` file is extracted and opened in PowerPoint (or your default `.pptx` viewer). The **Launch** button changes state to confirm the presentation has started.
+  </Step>
+</Steps>
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+<Tip>
+  Press **Ctrl+Backspace** to clear the search field instantly without reaching for the mouse.
+</Tip>
+
+## Slideshow mode
+
+To open presentations directly in fullscreen slideshow mode instead of normal editing view, start the app with the `-s` or `--slideshow` flag:
+
+```powershell
+& "Hymnal Browser Lite.exe" -s
+```
+
+You can also set this as the default by changing `LAUNCH.TYPE` to `1` in `settings.cfg`.
+
+## Non-interactive launch
+
+To resolve and launch a hymn immediately from the command line without opening the search UI, use the `-q` or `--query` flag:
+
+```powershell
+& "Hymnal Browser Lite.exe" --query "80"
+```
+
+This is useful for launching hymns from external scripts or shortcut files.
 
 ## Next steps
 
-Now that you have your docs running, explore these key features:
+Once you are comfortable with basic search and launch, explore these topics:
 
-<CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
-</CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>
+- Adjust window position, monitor preference, and always-on-top behavior in **Settings**
+- Review per-hymn query and launch counts in `stats.json` under `%PROGRAMDATA%\MSDAC Systems\Hymnal Browser Lite\`
+- Configure the auto-updater and other options in `settings.cfg`

@@ -1,0 +1,109 @@
+---
+title: "Fix Hymnal Browser Lite startup and runtime errors"
+description: "Diagnose and resolve missing hymnal database, 7-Zip extraction failures, corrupted stats files, and update errors in Hymnal Browser Lite."
+---
+
+Most problems in Hymnal Browser Lite fall into a small set of categories: missing files, a corrupted stats database, a missing PowerPoint viewer, or network issues during an update. The sections below walk through each issue, its cause, and the steps to resolve it.
+
+<AccordionGroup>
+  <Accordion title='"Hymnal package cannot be found" (AbsentPackage, exit code 1)'>
+    The app searches for the hymnal database file `hymns.sda` in three locations, in order of priority:
+
+    1. The application directory (next to `Hymnal Browser Lite.exe`)
+    2. `%PROGRAMDATA%\MSDAC Systems\Hymnal Browser Lite\`
+    3. `Documents\MSDAC Systems\Hymnal Browser Lite\`
+
+    If the file is absent from all three locations, the app shows an error and exits with code `1`.
+
+    **Solution:** Redownload the release ZIP from the [releases page](https://github.com/msdacsystems/hymnalbrowser-lite/releases). The ZIP includes the `hymns.sda` database. Extract the entire archive to the same folder — do not move individual files out of the package.
+  </Accordion>
+
+  <Accordion title='"7-Zip binary missing" (AbsentBinary)'>
+    Hymnal Browser Lite uses 7-Zip to extract presentation files from the hymnal package. The required files are:
+
+    - `bin\7z.exe`
+    - `bin\7z.dll`
+
+    If either file is missing, the app cannot extract hymns and will display an extraction failure error before restarting.
+
+    **Solution:** Redownload the release ZIP and extract it in full. Do not delete or move any files from the `bin\` folder. Both `7z.exe` and `7z.dll` must remain in `bin\` alongside the main executable.
+  </Accordion>
+
+  <Accordion title="Stats file corrupted (Stats.Corrupted)">
+    <Warning>
+      If `stats.json` becomes unreadable — for example, due to a failed write or manual editing — the app raises a `Stats.Corrupted` error. The file is **not** deleted automatically. If you choose not to let the app clean the file, your launch history is preserved but the app exits. Back up the file before deleting it if you want to inspect the raw data.
+    </Warning>
+
+    When the corruption prompt appears:
+
+    - Click **Yes** to let the app delete the corrupted file and restart with a clean stats history.
+    - Click **No** to exit. The app will show you the stats folder so you can back up or inspect `stats.json` before removing it.
+
+    To reset manually, delete the file at:
+
+    ```text
+    %PROGRAMDATA%\MSDAC Systems\Hymnal Browser Lite\stats.json
+    ```
+
+    Then restart Hymnal Browser Lite. A new, empty stats file will be created on the next query or launch.
+  </Accordion>
+
+  <Accordion title="Presentation does not open / PowerPoint not found">
+    Hymnal Browser Lite tries to open `.pptx` files using Microsoft PowerPoint with either normal mode (`/C`) or slideshow mode (`/S`). If PowerPoint is not installed, the app falls back to a plain file open using the default registered application for `.pptx` files.
+
+    If no application is registered to handle `.pptx` files, the presentation will not open.
+
+    **Solution:** Install Microsoft PowerPoint, or install any `.pptx`-compatible viewer and set it as the default application for `.pptx` files. Compatible alternatives include LibreOffice Impress and WPS Office.
+  </Accordion>
+
+  <Accordion title="App crashes or exits immediately (exit code 13)">
+    Exit code `13` indicates a generic `BaseError` — an unhandled exception that the app could not recover from. The app logs the full exception details before exiting.
+
+    **Steps to diagnose:**
+
+    1. Open the log file at:
+       ```text
+       %PROGRAMDATA%\MSDAC Systems\Hymnal Browser Lite\app.log
+       ```
+    2. Look for a `CRIT` level entry near the end of the file. It will include the exception message, source file, and line number.
+    3. For more detail, enable verbose logging in `settings.cfg`:
+       ```ini
+       [MAIN]
+       VERBOSE_LOG=true
+       ```
+    4. Restart the app and reproduce the issue. The log will contain additional context entries before the crash.
+
+    If the log points to a corrupted or missing file, follow the relevant section above. For other errors, report the issue with the log contents at the [GitHub repository](https://github.com/msdacsystems/hymnalbrowser-lite).
+  </Accordion>
+
+  <Accordion title="Update fails to download">
+    The updater connects to `github.com` to fetch release metadata and download the update package. If the download does not complete, the most likely causes are:
+
+    - No internet connection or a firewall blocking outbound HTTPS to `github.com`
+    - A transient GitHub outage
+
+    **Steps to resolve:**
+
+    1. Verify your internet connection and that `github.com` is reachable.
+    2. If the problem persists, disable automatic update checks in `settings.cfg`:
+       ```ini
+       [MAIN]
+       CHECK_UPDATES=false
+       ```
+    3. Download the latest release manually from the [releases page](https://github.com/msdacsystems/hymnalbrowser-lite/releases) and replace the existing files.
+  </Accordion>
+</AccordionGroup>
+
+## Exit code reference
+
+<Note>
+  The following exit codes are used by Hymnal Browser Lite. You may see these codes in logs, error dialogs, or process monitoring tools.
+
+  | Code | Meaning                        |
+  |------|--------------------------------|
+  | 0    | Normal exit                    |
+  | 1    | Hymnal database missing        |
+  | 10   | Restart requested              |
+  | 12   | Updater launched               |
+  | 13   | Generic error                  |
+</Note>

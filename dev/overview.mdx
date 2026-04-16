@@ -1,0 +1,98 @@
+---
+title: "Hymnal Browser Lite — developer architecture overview"
+description: "Hymnal Browser Lite is an AutoHotkey v2 desktop app organized into modular static classes for search, launch, configuration, UI, stats, and auto-update."
+---
+
+Hymnal Browser Lite is a portable Windows desktop application written in AutoHotkey v2 (AHKv2). The entry point is `main.ahk`, which includes every module in dependency order and ends with a single call to `System.Exec()`. When distributed, the project is compiled to `Hymnal Browser Lite.exe` via Ahk2Exe using directives embedded in `main.ahk`.
+
+<Info>
+  AutoHotkey v2 must be installed to run the app directly from `main.ahk`. The compiled `.exe` has no such requirement; all AHK runtime code is self-contained inside it.
+</Info>
+
+## External libraries
+
+The following libraries are included under the `src/` tree and bundled into the compiled executable. When running from source, they must be discoverable by AutoHotkey — either by placing (or symlinking) them under `%A_MyDocuments%/AutoHotkey/Lib`, or by adjusting the `#Include` paths in `main.ahk`.
+
+| Library | Purpose |
+|---------|---------|
+| AHK2ExtLib (by @verdaderoken) | Extended AHK utilities: maps, paths, GUI helpers, window control |
+| KConfig | Configuration file serializer/deserializer |
+| SevenZip | Wrapper around the bundled `7z.exe` for extracting hymnal archives |
+| KLogger | Structured logging with verbosity control and line-count limiting |
+| GitHub | GitHub releases API client used by the updater |
+
+## Core architecture
+
+The boot sequence follows a strict order: `System` initialises first, creates the logger, loads `Config` (`CF`), verifies directories, scans the hymnal database, then instantiates the UI and wires all event handlers.
+
+```mermaid
+flowchart LR
+    System[System] --> Config
+    System --> UI
+    System --> HymnalDB
+    UI --> UI_Components[UI Components]
+    UI --> Events
+    UI --> Stats
+    UI --> Session
+    HymnalDB --> SearchService
+    Stats --> stats_json["stats.json"]
+    Updater --> GitHub[GitHub releases]
+    Launcher --> PresentationFiles["Presentation files"]
+    FileManagement --> Temp[Temp folder]
+    SearchService --> HymnalDB
+```
+
+## Global objects
+
+Four global objects are created during startup and referenced throughout the codebase:
+
+| Global | Type | Description |
+|--------|------|-------------|
+| `CF` | `Config` | User settings loaded from `settings.cfg` |
+| `SES` | `Session` | Ephemeral runtime state — current hymn, counters, flags |
+| `STS` | `Stats` | Usage tracking object; persists `stats.json` |
+| `HYMNAL` | `Map` | Hymn data populated by `HymnalDB.ScanHymnal()` |
+| `HYMN_ZIP` | `SevenZip` | Archive handle used by `Launcher` to extract `.pptx` files |
+
+`Config` stores user-modifiable options while `Software` (aliased `SW`) exposes immutable metadata such as version strings, directory paths, and UI constants. `Config` may read from `SW` when generating defaults.
+
+## Developer mode
+
+Running `main.ahk` directly (i.e., uncompiled) activates developer mode automatically via `System.DEV_MODE := (!A_IsCompiled ? 1 : 0)`. In this mode:
+
+- Verbose logging is always enabled and output is also written to stdout.
+- The log file is named `dev.log` instead of `app.log`.
+- A script reload hook is registered so changes take effect without manually restarting.
+- Extra diagnostic items appear in the tray context menu.
+
+## Log file
+
+The log file location is controlled by `SW.FILE_LOG`:
+
+- **Compiled:** `%PROGRAMDATA%\MSDAC Systems\Hymnal Browser Lite\app.log`
+- **Source (dev mode):** `dev.log` in the working directory
+
+Log verbosity is controlled by `CF.MAIN.VERBOSE_LOG` (or always-on in dev mode). The logger trims the file when it exceeds `SW.LOG_MAX_LINES` (1000 lines).
+
+## Version
+
+The current version is defined in `src/version.ahk` as the `__VERSION` constant and is currently **0.5.1**. `Software.VERSION` and the various formatted `VERSION_*` properties are derived from this constant.
+
+## Build and packaging scripts
+
+| Script | Purpose |
+|--------|---------|
+| `scripts/compiler.ps1` | Compiles `main.ahk` to `Hymnal Browser Lite.exe` via Ahk2Exe |
+| `scripts/updater-compiler.ps1` | Compiles the updater helper binary |
+| `scripts/packager.ps1` | Creates the release ZIP archive for distribution |
+
+## Related pages
+
+<CardGroup cols={2}>
+  <Card title="Source code structure" icon="folder-tree" href="/dev/code-structure">
+    Directory layout and class responsibilities for every module.
+  </Card>
+  <Card title="Program flow" icon="arrow-right-arrow-left" href="/dev/program-flow">
+    Startup sequence, query handling, launch workflow, and shutdown.
+  </Card>
+</CardGroup>

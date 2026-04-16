@@ -1,0 +1,119 @@
+---
+title: "Error handling, exit codes, and the Errors class"
+description: "All exceptions in Hymnal Browser Lite route through Errors.BaseError(). Learn the named error types, exit codes 0–13, logging levels, and how to add new errors."
+---
+
+All errors in Hymnal Browser Lite are routed through the `Errors` class defined in `src/system/errors.ahk`. Unhandled AHK exceptions are caught by `Errors.Setup()`, which registers `Errors.BaseError()` as the global error handler via `OnError()`. Domain-specific errors (hymnal database, launcher, stats) each have their own handler method that shows a message box, logs the event, and exits with a defined code when recovery is not possible.
+
+<Warning>
+  Exit code `13` means the app terminated due to a generic unhandled error. When you see this code, open the log file for the full exception details — the message box alone will not contain the stack trace.
+</Warning>
+
+## Exit codes
+
+| Code | Name | Meaning |
+|:----:|------|---------|
+| `0` | `ExitApp` | Normal exit — user closed the window |
+| `1` | `AbsentPackage` | Hymnal database file could not be found |
+| `2` | `ExitApp` | Normal exit (duplicate execution path) |
+| `10` | `ReloadApp` | Restart requested (e.g., after a settings change) |
+| `12` | `Updater` | Updater binary launched; main app terminated cleanly |
+| `13` | `BaseError` | Generic unhandled exception — check the log file |
+
+## Error names
+
+The codebase uses named error types passed as strings to the handler methods. The following names are defined across `src/system/errors.ahk`:
+
+| Error name | Raised by | Description |
+|------------|-----------|-------------|
+| `AbsentPackage` | `Errors.HymnsDB()` | `hymns.sda` could not be located in any scanned directory; exits with code `1` |
+| `AbsentBinary` | `Errors.Launcher()` | `bin\7z.exe` is missing; app reloads automatically |
+| `AbsentLibrary` | `Errors.Launcher()` | `bin\7z.dll` is missing; app reloads automatically |
+| `Stats.Corrupted` | `Errors.Stats()` | `stats.json` cannot be parsed as valid JSON; user is prompted to clean or exit |
+| `Stats.CleanupFailed` | `Errors.Stats()` | Deleting a corrupted stats file failed; user must delete it manually |
+
+## Error handler methods
+
+### Errors.BaseError(exc, mode)
+
+The global catch-all handler, registered with AHK's `OnError()` during `Errors.Setup()`. It:
+
+1. Sets `System.STATE_CRASH := true` to signal a crash state to other threads.
+2. Logs the full exception detail (message, file, line, what, extra) at `Crit` level.
+3. Hides the UI.
+4. Calls `Errors.Notify()` to show an error dialog referencing the log file.
+5. Closes any open temp files.
+6. Exits with code `13`.
+
+### Errors.HymnsDB(errorType)
+
+Handles errors related to the hymnal database. Currently handles `"AbsentPackage"`, which notifies the user, logs the failure, and exits with code `1`.
+
+### Errors.Launcher(errorType)
+
+Handles extraction failures. Both `"AbsentBinary"` and `"AbsentLibrary"` notify the user and trigger `Events.System.Reload()` so the app restarts and re-extracts the bundled binaries.
+
+### Errors.Stats(errorType, message)
+
+Handles stats file errors. `"Corrupted"` prompts the user with a yes/no dialog:
+- **Yes** — cleans the stats file and reloads.
+- **No** — opens the stats folder so the user can back up or delete the file manually, then exits.
+
+`"CleanupFailed"` logs the error and shows a notification without exiting.
+
+### Errors.Notify / Errors.Alert / Errors.PromptYesNo
+
+Utility methods for showing modal dialogs. `Notify` uses an error icon; `Alert` is a plain informational box; `PromptYesNo` returns `"Yes"` or `"No"`.
+
+## Logging
+
+<Tip>
+  Enable `CF.MAIN.VERBOSE_LOG` in `settings.cfg` to see detailed debug output including search queries, file paths, and timing information. This is the first step when diagnosing unexpected behavior.
+</Tip>
+
+The app uses a structured logger (`_LOG`) throughout the codebase:
+
+| Method | Level | When to use |
+|--------|-------|-------------|
+| `_LOG.Info(msg)` | Info | Normal operation milestones |
+| `_LOG.Warn(msg)` | Warn | Recoverable issues or unexpected-but-safe conditions |
+| `_LOG.Error(msg)` | Error | Failures that affect functionality but do not crash the app |
+| `_LOG.Verbose(msg)` | Verbose | Fine-grained debug detail — only written when `CF.MAIN.VERBOSE_LOG` is `true` |
+
+Log output is written to the file referenced by `SW.FILE_LOG`:
+
+- **Compiled:** `%PROGRAMDATA%\MSDAC Systems\Hymnal Browser Lite\app.log`
+- **Source / dev mode:** `dev.log` in the working directory
+
+The logger trims the file automatically when it exceeds `SW.LOG_MAX_LINES` (1000 lines).
+
+## Adding a new error type
+
+<Steps>
+  <Step title="Choose or create a handler method">
+    If the error belongs to an existing domain (e.g., hymnal, launcher, stats), add a new `case` to the relevant `switch` block in `src/system/errors.ahk`. For a new domain, add a new static method:
+
+    ```ahk
+    static MyFeature(errorType) {
+        switch errorType {
+            case "SomeFailure":
+                Errors.Notify("MyFeature encountered an error.")
+                Events.System.Exit(1, "MyFeature.SomeFailure")
+        }
+    }
+    ```
+  </Step>
+  <Step title="Call the handler from the feature code">
+    In the relevant source file, invoke the handler when the error condition is detected:
+
+    ```ahk
+    if !FileExist(myRequiredFile) {
+        Errors.MyFeature("SomeFailure")
+        return
+    }
+    ```
+  </Step>
+  <Step title="Assign an exit code if the error is fatal">
+    If the new error should terminate the app, pass an unused exit code to `Events.System.Exit()`. Document the new code in this page and in the `DOCUMENTATION.md` exit codes table.
+  </Step>
+</Steps>

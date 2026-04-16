@@ -1,0 +1,105 @@
+---
+title: "Events class — UI interaction and event wiring"
+description: "UI interactions in Hymnal Browser Lite flow through nested static classes in Events. Each handler is bound to a GUI control by UI.ConnectEvents() at startup."
+---
+
+All user interactions in Hymnal Browser Lite are routed through the `Events` class, defined in `src/system/events.ahk`. Each logical feature area has its own nested class inside `Events`, and every handler is a static method. The GUI controls are connected to these handlers in `UI.ConnectEvents()`, which binds each control's callback to the appropriate method after the main window is built.
+
+<Note>
+  When you add a new event class or handler, you must also update `UI.ConnectEvents()` to bind it to a GUI control. An event class with no binding in `ConnectEvents()` will never fire.
+</Note>
+
+## Built-in event classes
+
+### Events.System
+
+Handles application-level lifecycle events.
+
+| Method | Signature | Description |
+|--------|-----------|-------------|
+| `Exit` | `Exit(exitCode := 0, message := '...')` | Performs a clean shutdown: closes the log, closes temp files, ends the session, and calls `ExitApp` with the given code. |
+| `Reload` | `Reload()` | Requests a restart by calling `Exit(10)`. The exit handler detects code `10` and calls AHK's built-in `Reload()`. |
+| `CheckUpdates` | `CheckUpdates(args*)` | Triggers a manual update check via the `Updater` class. Skips if a download is already in progress. |
+
+```ahk
+; Clean shutdown
+Events.System.Exit(0)
+
+; Request a restart
+Events.System.Reload()
+```
+
+### Events.Launch
+
+Handles the primary launch action.
+
+| Method | Signature | Description |
+|--------|-----------|-------------|
+| `Click` | `Click(source, hk := '')` | Invoked when the user presses the **Launch** button or hits Enter. Validates that the system is active and the button is enabled, then calls `Launcher.Launch()`. |
+
+### Events.Settings
+
+Handles the settings dialog.
+
+| Method | Signature | Description |
+|--------|-----------|-------------|
+| `Click` | `Click(args*)` | Opens the settings dialog via `UI.SETTINGS.Show()`. |
+| `CloseEvent` | `CloseEvent(args*)` | Hides the settings dialog. |
+| `ToggleCheck` | `ToggleCheck(chkObj, cfgKey, args*)` | Updates the corresponding `CF` property when a checkbox is toggled and immediately calls `CF.Dump()` to persist the change. |
+| `Ok` | `Ok(args*)` | Alias for `CloseEvent` — triggered by the **Confirm** button. |
+
+### Events.Search
+
+Handles input in the search bar.
+
+| Method | Signature | Description |
+|--------|-----------|-------------|
+| `TextChanged` | `TextChanged(args*)` | Called on every keystroke. Triggers the autocomplete scanner (`UI.CPLTR.ScanSearchBar()`) and updates hymn details (`UI.SEARCH.RetrieveDetails()`). |
+| `Clear` | `Clear(args)` | Wipes the search field and returns focus to it. |
+
+### Other event classes
+
+The following stub classes are defined in `events.ahk` and reserved for future use:
+
+| Class | Notes |
+|-------|-------|
+| `Events.Title` | Placeholder for title-label click events |
+| `Events.Hymn` | Placeholder for hymn-label click events |
+| `Events.Details` | Placeholder for details-label click events |
+| `Events.ContextMenu` | Shows the right-click context menu when the system is not busy |
+
+## Adding a new event class
+
+<Steps>
+  <Step title="Define the nested class">
+    Add a new `class` block inside `Events` in `src/system/events.ahk`. Use only static methods.
+
+    ```ahk
+    class Events {
+        ; ... existing classes ...
+
+        class MyFeature {
+            static Click(source, args*) {
+                Console.Verbose("Events: MyFeature clicked. Source: " source)
+                MyFeature.DoSomething()
+            }
+
+            static Reset(args*) {
+                ; reset feature state
+            }
+        }
+    }
+    ```
+  </Step>
+  <Step title="Wire the handler in ConnectEvents()">
+    Open the file that contains `UI.ConnectEvents()` (in `src/interface/`) and bind the new method to the appropriate control:
+
+    ```ahk
+    ; Inside UI.ConnectEvents()
+    UI.BTN.MY_BUTTON.OnEvent("Click", Events.MyFeature.Click.Bind())
+    ```
+  </Step>
+  <Step title="Verify">
+    Run the app in source mode (`main.ahk`) and exercise the control. Check `dev.log` for any `Verbose` or `Error` entries from the new handler.
+  </Step>
+</Steps>

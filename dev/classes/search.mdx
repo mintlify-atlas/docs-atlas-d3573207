@@ -1,0 +1,157 @@
+---
+title: "HymnSearchService — hymn query engine reference"
+description: "HymnSearchService.Query() accepts a number or title fragment and returns a structured result with matched hymn data and its bilingual equivalent, or false."
+---
+
+`HymnSearchService` is the core lookup layer between user input and the hymnal database.
+Its single static method, `Query()`, accepts whatever the user typed in the search bar and
+returns a structured result object containing the matched hymn's number, title, equivalent
+translation, and resolved reference — or `false` when no match can be found.
+
+## Overview
+
+<CardGroup cols={2}>
+  <Card title="Content type order" icon="list-ol">
+    Always searches English (`EN`) first, then Tagalog (`TL`). The first match wins.
+  </Card>
+  <Card title="Number and title search" icon="magnifying-glass">
+    Accepts a bare number (`"42"`), a zero-padded number (`"042"`), or a title fragment
+    resolved via the autocomplete completer.
+  </Card>
+  <Card title="Completer fallback" icon="arrow-turn-down">
+    When a direct number match fails, `Query()` reads the current completer selection to
+    attempt a secondary resolution.
+  </Card>
+  <Card title="Equivalent hymn" icon="arrows-left-right">
+    Returns the counterpart hymn in the other language (`EQ_CT`, `EQ_NUM`, `EQ_TTL`) when
+    one exists at the same index.
+  </Card>
+</CardGroup>
+
+## HymnSearchService.Query()
+
+```ahk
+static Query(query) → Object | false
+```
+
+<ParamField path="query" type="string" required>
+  The raw search string entered by the user. Can be a hymn number (`"42"`, `"042"`), a full
+  hymn entry string (`"042 My Hope Is Built"`), or any prefix that the autocomplete completer
+  can resolve.
+</ParamField>
+
+### Resolution logic
+
+<Steps>
+  <Step title="Empty guard">
+    Returns `false` immediately if `query` has zero length.
+  </Step>
+  <Step title="Number normalization">
+    Calls `HymnalDB.ToHymnNumber(query)` to produce a three-digit `REF` string.
+  </Step>
+  <Step title="Validity check with completer fallback">
+    If `HymnalDB.IsValidHymn(query)` returns false, attempts to read the current completer
+    selection via `UI.CPLTR.GetCurrentCompletion()` and re-normalizes it. Returns `false` if
+    that also fails.
+  </Step>
+  <Step title="Database scan">
+    Iterates `this.CTS` (`['EN', 'TL']`). For each content type, checks whether `REF` exists
+    in `HYMNAL[CT][1]` (number array). On first match, looks up the parallel title and
+    equivalent-language entry at the same index.
+  </Step>
+  <Step title="Return result or false">
+    Returns a plain object on match. Returns `false` if neither EN nor TL contain the number.
+  </Step>
+</Steps>
+
+### Return value
+
+When a match is found, `Query()` returns a plain object:
+
+<ResponseField name="CT" type="string">
+  Content type of the matched hymn — `"EN"` or `"TL"`.
+</ResponseField>
+
+<ResponseField name="IDX" type="integer">
+  One-based index of the matched hymn within the `HYMNAL[CT]` arrays.
+</ResponseField>
+
+<ResponseField name="NUM" type="string">
+  Three-digit hymn number string of the matched hymn, e.g. `"042"`.
+</ResponseField>
+
+<ResponseField name="TTL" type="string">
+  Title of the matched hymn, e.g. `"My Hope Is Built"`.
+</ResponseField>
+
+<ResponseField name="EQ_CT" type="string">
+  Content type of the equivalent hymn in the other language — `"TL"` when `CT` is `"EN"`,
+  and vice versa.
+</ResponseField>
+
+<ResponseField name="EQ_NUM" type="string | integer">
+  Number of the equivalent hymn. `0` if no equivalent exists at that index.
+</ResponseField>
+
+<ResponseField name="EQ_TTL" type="string">
+  Title of the equivalent hymn. `"N/A"` if no equivalent exists.
+</ResponseField>
+
+<ResponseField name="REF" type="string">
+  The resolved three-digit reference number used for the lookup (output of `ToHymnNumber()`).
+  May differ from `NUM` when the completer fallback was used.
+</ResponseField>
+
+When no match is found, `Query()` returns `false`.
+
+### Example
+
+```ahk
+; Search by number
+result := HymnSearchService.Query("42")
+
+if !result {
+    MsgBox("Hymn not found")
+    return
+}
+
+; result.CT  → "EN"
+; result.NUM → "042"
+; result.TTL → "My Hope Is Built"
+; result.EQ_CT  → "TL"
+; result.EQ_NUM → "042"
+; result.EQ_TTL → "Ang Aking Pag-asa"
+; result.IDX → 42
+; result.REF → "042"
+
+; Display matched hymn info
+MsgBox(Format("[{1}] {2} – {3}", result.CT, result.NUM, result.TTL))
+
+; Pass to session for launch preparation
+SES.ProcessSearchResult(result)
+```
+
+### Searching by title fragment
+
+Title-based search works through the autocomplete completer window rather than through
+`Query()` directly. As the user types, the completer filters `HYMNAL["HYMNS"]` and highlights
+the best match. `Query()` then reads that selection via `UI.CPLTR.GetCurrentCompletion()`:
+
+```ahk
+; User has typed "hope" — completer shows "042 My Hope Is Built"
+; Query() normalizes the completer selection automatically:
+result := HymnSearchService.Query("hope")
+; → resolves to result.NUM "042" via the completer fallback
+```
+
+<Note>
+  If `UI.CPLTR.GetCurrentCompletion()` throws (e.g. the completer is not yet visible),
+  `Query()` catches the error and returns `false`. This is normal when the user clears the
+  search field entirely.
+</Note>
+
+## Static properties
+
+| Property | Value | Description |
+|---|---|---|
+| `CTS` | `['EN', 'TL']` | Ordered list of content types searched by `Query()`. EN is always tried first. |

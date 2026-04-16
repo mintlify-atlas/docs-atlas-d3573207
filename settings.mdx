@@ -1,0 +1,49 @@
+---
+title: "Hymnal Browser Lite settings and configuration file"
+description: "Edit settings.cfg or use the built-in dialog to control launch mode, window position, auto-update checks, and focus behavior in Hymnal Browser Lite."
+---
+
+Hymnal Browser Lite stores all user-facing configuration in a plain-text file that is created automatically on first run. You can edit it directly in any text editor or change a subset of options through the built-in settings dialog. Every change takes effect the next time the app starts.
+
+## Configuration file location
+
+```text
+%PROGRAMDATA%\MSDAC Systems\Hymnal Browser Lite\settings.cfg
+```
+
+<Note>
+If any key is missing from the file when the app starts, it is added automatically with its default value and the file is written back to disk. You never need to add new keys by hand after an update.
+</Note>
+
+## Available settings
+
+| Section | Key | Type | Default | Description |
+|---------|-----|------|---------|-------------|
+| `MAIN` | `VERBOSE_LOG` | bool | `false` | Show debug-level log entries |
+| `MAIN` | `CHECK_UPDATES` | bool | `true` | Query GitHub for new releases on startup |
+| `WINDOW` | `ALWAYS_ON_TOP` | bool | `true` | Keep the main window above all other windows |
+| `WINDOW` | `XPOS` | int | `0` | Saved window X coordinate |
+| `WINDOW` | `YPOS` | int | `0` | Saved window Y coordinate |
+| `WINDOW` | `MON` | int | `1` | Preferred monitor number (1 = primary) |
+| `LAUNCH` | `FOCUS_BACK` | bool | `false` | Return focus to the app after launching a hymn |
+| `LAUNCH` | `TYPE` | int | `0` | `0` = open normally, `1` = open in slideshow mode |
+
+### Hidden keys
+
+The following keys are used internally by the app and are **not written** to `settings.cfg`. They can be added manually for advanced use, but changing them is not recommended for most users.
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `TME_QUERY` | `1` | Debounce delay (seconds) before a search is counted |
+| `TEMP.MAX_RECENT` | `20` | Maximum number of temp files kept in the app's temp folder |
+| `HYMNAL.PACKAGE` | `hymns.sda` | Filename of the hymnal database |
+
+<Warning>
+Do not change `HYMNAL.PACKAGE` unless you have a custom database file that replaces the default `hymns.sda`. Setting it to an invalid filename will prevent the app from loading any hymns.
+</Warning>
+
+## Settings dialog
+
+The built-in settings dialog provides a graphical interface for the most commonly changed options. Open it from the app's interface, adjust the toggles, then click **Confirm** to write the changes to `settings.cfg` immediately.
+
+Not all keys are exposed in the dialog. For advanced keys such as `VERBOSE_LOG` or `ALWAYS_ON_TOP`, edit the configuration file directly.

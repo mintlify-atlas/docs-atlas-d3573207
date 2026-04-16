@@ -1,0 +1,56 @@
+---
+title: "Open hymn PPTX files in normal or slideshow mode"
+description: "After searching, press Enter or click Launch to extract and open the hymn's PPTX in PowerPoint. Choose normal or full-screen slideshow mode per launch."
+---
+
+Once Hymnal Browser Lite has resolved a hymn from your search, clicking **Launch** or pressing Enter extracts the corresponding PPTX file from the hymnal database and opens it in PowerPoint. The entire process takes only a moment and leaves no manual cleanup for you to do.
+
+## How launching works
+
+<Steps>
+  <Step title="Trigger the launch">
+    After a successful search, click **Launch** or press Enter. The button label changes to "Launching" while the app prepares the file.
+  </Step>
+  <Step title="Ensure the temp folder exists">
+    `Launcher.EnsureTempFolderExists()` confirms that the application's temp directory is present, creating it if needed.
+  </Step>
+  <Step title="Extract the PPTX from the hymnal archive">
+    `Launcher.Launch()` calls `HYMN_ZIP.Extract()` to unpack the hymn's PPTX file from the hymnal `.sda` archive into `%TEMP%` using the bundled 7-Zip binary.
+  </Step>
+  <Step title="Open the presentation">
+    `Launcher.RunPresentation()` starts PowerPoint with the extracted file. The launch mode is controlled by `CF.LAUNCH.TYPE`:
+
+    - `0` — open normally (`/C` flag)
+    - `1` — open directly in slideshow mode (`/S` flag)
+
+    If PowerPoint is not registered on the system, the app falls back to a plain `Run` command that hands the file to whatever application is associated with `.pptx` files.
+  </Step>
+  <Step title="Record the launch and schedule cleanup">
+    The launch is logged to `stats.json`, the session counter increments, and a timer fires after **3 seconds** to call `FileManagement.RemoveOldest`, keeping the temp folder tidy.
+  </Step>
+  <Step title="Return focus (optional)">
+    If `CF.LAUNCH.FOCUS_BACK` is `true`, the app calls `UI.SetActive()` after launching so that Hymnal Browser Lite regains focus. This is useful when you launch hymns in rapid succession and want the window ready for the next search without clicking back to it.
+  </Step>
+</Steps>
+
+## Launch modes
+
+| `CF.LAUNCH.TYPE` | PowerPoint flag | Behavior |
+|-----------------|-----------------|----------|
+| `0` (default) | `/C` | Opens the PPTX in the normal editing/presentation view |
+| `1` | `/S` | Starts the slideshow immediately on launch |
+
+<Tip>
+To always open hymns in slideshow mode without changing the config file, pass the `-s` flag when starting the app. See [Command-line options](/command-line) for details.
+</Tip>
+
+## Error handling
+
+<Warning>
+If the 7-Zip binary (`7z.exe`) or its companion library (`7z.dll`) is missing from the expected location, extraction will fail and an error message will appear:
+
+- **`AbsentBinary`** — the `7z.exe` executable could not be found.
+- **`AbsentLibrary`** — the `7z.dll` library could not be found.
+
+Both files are bundled with the compiled executable and extracted to `%TEMP%` on startup. If you are running from source, ensure `bin\7z.exe` and `bin\7z.dll` are present in the project's `bin\` directory.
+</Warning>

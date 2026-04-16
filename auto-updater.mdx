@@ -1,0 +1,58 @@
+---
+title: "Automatic updates in Hymnal Browser Lite"
+description: "Hymnal Browser Lite queries GitHub releases on startup, shows a download progress dialog, and installs the new version via a bundled updater helper."
+---
+
+Hymnal Browser Lite includes a built-in updater that queries the GitHub releases for `msdacsystems/hymnalbrowser-lite` each time the app starts. When a newer stable release is found, the app prompts you to download and install it without leaving the app. You can also decline and continue using your current version.
+
+## How the update flow works
+
+<Steps>
+  <Step title="Startup check">
+    When Hymnal Browser Lite launches, the `Updater` class calls `CheckForUpdates()`. It fetches the latest release asset URL from the GitHub repository `msdacsystems/hymnalbrowser-lite` and compares the release version against the currently running version. Pre-releases are skipped; only stable releases are considered.
+  </Step>
+  <Step title="Update prompt">
+    If a newer version is found, the main window hides and a dialog appears:
+
+    > A newer version is available. Update now? (X MB)
+    >
+    > Your version: vX.X.X  
+    > Newer version: vY.Y.Y
+
+    The dialog shows the size of the download in megabytes. You can click **Yes** to proceed or **No** to decline and continue with the current version.
+  </Step>
+  <Step title="Download with progress">
+    After you confirm, a progress dialog appears showing the download percentage and the amount transferred (e.g. `12/45 MB`). The package is downloaded to your system's `%TEMP%` folder as `update-hbl.zip`.
+  </Step>
+  <Step title="Extraction and installer launch">
+    Once the download completes, the app extracts the new executable and hymnal database from the ZIP. It then writes the bundled `Hymnal Browser Lite Updater.exe` to `%TEMP%` and launches it with the paths of the old and new files as arguments.
+  </Step>
+  <Step title="App exits and relaunches">
+    Hymnal Browser Lite exits with code `12` to signal that the updater is now in control. The updater removes the old version, places the new files in the application directory, and relaunches the updated executable. The updated app then cleans up the installer file on its next startup.
+  </Step>
+</Steps>
+
+<Note>
+  Exit code `12` is an internal signal meaning "the updater was launched." The `Hymnal Browser Lite Updater.exe` process reads this and waits for the old application to close before replacing files. You do not need to take any action when you see this code in logs.
+</Note>
+
+## Disabling automatic update checks
+
+Automatic checks are controlled by the `CHECK_UPDATES` key in `settings.cfg`:
+
+```text
+%PROGRAMDATA%\MSDAC Systems\Hymnal Browser Lite\settings.cfg
+```
+
+Set the value to `false` to skip the GitHub check on every startup:
+
+```ini
+[MAIN]
+CHECK_UPDATES=false
+```
+
+You can still fetch the latest release manually from the [releases page](https://github.com/msdacsystems/hymnalbrowser-lite/releases).
+
+<Tip>
+  You can force an update check at any time by invoking the updater in force mode. Call `Updater.CheckForUpdates(force := true)` from a developer console or by triggering the option from the tray menu in developer mode. Force mode bypasses the `CHECK_UPDATES` configuration setting and always contacts GitHub.
+</Tip>

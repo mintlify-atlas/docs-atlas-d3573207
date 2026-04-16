@@ -1,0 +1,322 @@
+---
+title: "Stats and Stat classes — usage tracking reference"
+description: "Stats manages per-hymn query and launch counters persisted to stats.json. Stat holds individual hymn data including ISO 8601 timestamps for each event."
+---
+
+`Stats` and `Stat` are the two classes that together handle usage tracking in Hymnal Browser Lite.
+`Stats` is the top-level manager: it loads an existing `stats.json` file on startup, provides
+methods to record queries and launches, and serializes the full dataset back to disk after
+every update. `Stat` represents a single hymn's statistics and holds the counters and timestamps
+that end up in the JSON output.
+
+## Overview
+
+<CardGroup cols={2}>
+  <Card title="Persistence" icon="floppy-disk">
+    Statistics are written to `stats.json` in `SW.DIR_PROGRAM` after every query and launch.
+  </Card>
+  <Card title="Per-hymn tracking" icon="chart-bar">
+    Each `Stat` object tracks `launches`, `queries`, and ISO 8601 timestamps for the most
+    recent event of each type.
+  </Card>
+  <Card title="Lazy creation" icon="wand-magic-sparkles">
+    `GetStat()` creates a new `Stat` automatically if one does not yet exist for the given
+    hymn ID, so callers never need to check first.
+  </Card>
+  <Card title="JSON format" icon="brackets-curly">
+    Exported as a JSON array. Each element maps directly to a `Stat.ToObject()` result.
+  </Card>
+</CardGroup>
+
+---
+
+## Stats class
+
+### Static properties
+
+| Property | Value | Description |
+|---|---|---|
+| `ISO_STRING` | `"yyyy-MM-ddTHH:mm:ssZ"` | Format string used by `FormatTime()` for all timestamps. |
+
+### Stats.Setup()
+
+Factory method called during application startup.
+
+```ahk
+static Setup() → Stats
+```
+
+Returns a new `Stats` instance. Equivalent to `Stats()`. The result is assigned to the global
+`STS` variable.
+
+```ahk
+global STS := Stats.Setup()
+```
+
+### Stats.CleanStatsFile()
+
+Deletes `stats.json` if it exists on disk.
+
+```ahk
+static CleanStatsFile()
+```
+
+Used in developer tooling and diagnostic resets. If the file cannot be deleted, raises
+`Errors.Stats("CleanupFailed", ...)` with the underlying error message.
+
+### Stats.__New()
+
+Constructor called by `Stats.Setup()`. Initializes `this.HymnData` as an empty `Object` and
+immediately calls `this.Load()` to populate it from disk.
+
+```ahk
+__New()
+```
+
+### Stats.Load()
+
+Reads `stats.json`, parses it, and populates `this.HymnData` with `Stat` objects.
+
+```ahk
+Load()
+```
+
+<Warning>
+  If `stats.json` contains malformed JSON, `Load()` calls `Errors.Stats("Corrupted", e.message)`.
+  The corrupted file is ignored for the remainder of the session — no stats will be loaded, but
+  new stats will still be written correctly on the next query or launch. Consider deleting
+  `stats.json` manually or calling `Stats.CleanStatsFile()` if this error persists.
+</Warning>
+
+Each parsed entry is converted with `MapToObj()` and stored as a `Stat` instance under its
+`id` property in `this.HymnData`.
+
+### Stats.HasStat()
+
+Returns `true` if a `Stat` object already exists for the given hymn ID.
+
+```ahk
+HasStat(Hymn) → boolean
+```
+
+<ParamField path="Hymn" type="string" required>
+  Three-digit hymn number string, e.g. `"042"`.
+</ParamField>
+
+### Stats.GetStat()
+
+Returns the existing `Stat` for a hymn, or creates and returns a new one.
+
+```ahk
+GetStat(Hymn) → Stat
+```
+
+<ParamField path="Hymn" type="string" required>
+  Three-digit hymn number string.
+</ParamField>
+
+```ahk
+stat := STS.GetStat("042")
+MsgBox(stat.launches)  ; 0 if never launched, or the actual count
+```
+
+### Stats.GenerateStat()
+
+Creates and stores a new `Stat` object for a hymn that does not yet have one.
+
+```ahk
+GenerateStat(Hymn) → Stat
+```
+
+<ParamField path="Hymn" type="string" required>
+  Three-digit hymn number string.
+</ParamField>
+
+If a stat already exists for the given ID, logs an error and returns the existing object.
+
+### Stats.RecordQuery()
+
+Increments the query counter for a hymn and writes `stats.json` to disk.
+
+```ahk
+RecordQuery(Hymn)
+```
+
+<ParamField path="Hymn" type="string" required>
+  Three-digit hymn number string, typically `SES.CURR_NUM`.
+</ParamField>
+
+```ahk
+; Called automatically by Session.ProcessSearchResult()
+STS.RecordQuery("042")
+```
+
+### Stats.RecordLaunch()
+
+Increments the launch counter for a hymn and writes `stats.json` to disk.
+
+```ahk
+RecordLaunch(Hymn)
+```
+
+<ParamField path="Hymn" type="string" required>
+  Three-digit hymn number string, typically `SES.CURR_NUM`.
+</ParamField>
+
+```ahk
+; Called automatically by Launcher.Launch()
+STS.RecordLaunch("042")
+```
+
+### Stats.Export()
+
+Serializes all `Stat` objects to `stats.json` as a formatted JSON array.
+
+```ahk
+Export()
+```
+
+Uses `JSON.stringify(this.GetConvertedStats(), 2)` (2-space indent) and opens the file in
+write mode. Called automatically at the end of `RecordQuery()` and `RecordLaunch()`.
+
+### Stats.GetConvertedStats()
+
+Returns an array of plain objects suitable for JSON serialization.
+
+```ahk
+GetConvertedStats() → Array
+```
+
+Iterates `this.HymnData.OwnProps()` and calls `Stat.ToObject()` on each entry.
+
+---
+
+## Stat class
+
+`Stat` represents the usage record for a single hymn. Instances are stored in
+`Stats.HymnData` and serialized to `stats.json`.
+
+### Stat.__New()
+
+```ahk
+__New(id)
+```
+
+<ParamField path="id" type="string" required>
+  Three-digit hymn number string used as the unique identifier, e.g. `"042"`.
+</ParamField>
+
+Initializes the instance with:
+
+| Property | Initial value | Description |
+|---|---|---|
+| `id` | `id` parameter | Hymn number string. |
+| `name` | `HymnalDB.GetHymnNameByNumber(id)` | Human-readable title looked up from the database. |
+| `launches` | `0` | Number of times this hymn has been launched. |
+| `queries` | `0` | Number of times this hymn has been selected in search. |
+| `queriedAt` | `""` | ISO 8601 timestamp of the most recent query. |
+| `launchedAt` | `""` | ISO 8601 timestamp of the most recent launch. |
+
+### Stat.IncrementLaunch()
+
+Increments `this.launches` by one and sets `this.launchedAt` to the current UTC time.
+
+```ahk
+IncrementLaunch()
+```
+
+```ahk
+stat := STS.GetStat("042")
+stat.IncrementLaunch()
+; stat.launches  → previous value + 1
+; stat.launchedAt → "2026-04-16T08:30:00Z"
+```
+
+### Stat.IncrementQuery()
+
+Increments `this.queries` by one and sets `this.queriedAt` to the current UTC time.
+
+```ahk
+IncrementQuery()
+```
+
+### Stat.ToObject()
+
+Returns a plain AHK object with all fields ready for JSON serialization.
+
+```ahk
+ToObject() → Object
+```
+
+<ResponseField name="id" type="string">
+  Three-digit hymn number string, e.g. `"042"`.
+</ResponseField>
+
+<ResponseField name="name" type="string">
+  Human-readable hymn title, e.g. `"My Hope Is Built"`.
+</ResponseField>
+
+<ResponseField name="launches" type="integer">
+  Total number of times this hymn has been launched in the current installation.
+</ResponseField>
+
+<ResponseField name="queries" type="integer">
+  Total number of times this hymn has been selected via search.
+</ResponseField>
+
+<ResponseField name="queriedAt" type="string">
+  ISO 8601 UTC timestamp of the last query, e.g. `"2026-04-16T08:29:55Z"`. Empty string if
+  never queried.
+</ResponseField>
+
+<ResponseField name="launchedAt" type="string">
+  ISO 8601 UTC timestamp of the last launch. Empty string if never launched.
+</ResponseField>
+
+---
+
+## stats.json format
+
+`stats.json` is a JSON array where each element corresponds to one `Stat.ToObject()` result.
+The file is rewritten in full after every query or launch.
+
+```json
+[
+  {
+    "id": "042",
+    "name": "My Hope Is Built",
+    "launches": 14,
+    "queries": 27,
+    "queriedAt": "2026-04-16T08:29:55Z",
+    "launchedAt": "2026-04-16T08:30:00Z"
+  },
+  {
+    "id": "100",
+    "name": "Great Is Thy Faithfulness",
+    "launches": 3,
+    "queries": 5,
+    "queriedAt": "2026-04-15T19:12:01Z",
+    "launchedAt": "2026-04-15T19:12:08Z"
+  },
+  {
+    "id": "007",
+    "name": "Praise to the Lord, the Almighty",
+    "launches": 0,
+    "queries": 2,
+    "queriedAt": "2026-04-14T10:00:43Z",
+    "launchedAt": ""
+  }
+]
+```
+
+The file is located at:
+
+```text
+%PROGRAMDATA%\MSDAC Systems\Hymnal Browser Lite\stats.json
+```
+
+<Tip>
+  To reset all statistics, call `Stats.CleanStatsFile()` from the developer console or
+  delete `stats.json` manually. A fresh file will be created automatically on the next query
+  or launch.
+</Tip>

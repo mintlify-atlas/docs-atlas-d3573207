@@ -1,0 +1,122 @@
+---
+title: "Download and run Hymnal Browser Lite on Windows"
+description: "Get Hymnal Browser Lite running in minutes: download the ZIP from GitHub, extract it anywhere, and launch the exe. No installer or admin rights required."
+---
+
+Hymnal Browser Lite is a portable application. There is no installer to run and no registry entries to create. Unzip the release archive anywhere and the app is ready to use.
+
+## System requirements
+
+| Requirement | Details |
+|---|---|
+| Operating system | Windows 10 or later |
+| Presentation viewer | Microsoft PowerPoint or any app registered to open `.pptx` files |
+| Disk space | Varies by hymnal package size; the release ZIP is self-contained |
+
+## Installation
+
+<Tabs>
+  <Tab title="Compiled executable">
+    Download the pre-built release and run it directly — no additional software needed.
+
+    <Steps>
+      <Step title="Download the ZIP">
+        Get the latest release from one of these sources:
+
+        - [GitHub releases](https://github.com/msdacsystems/hymnalbrowser-lite/releases) — all versions, including release notes
+        - [Direct download](https://cdn.msdacsystems.com/hbl/latest) — always points to the latest stable release
+
+        Save the ZIP to any location you prefer.
+      </Step>
+      <Step title="Extract the archive">
+        Unzip the archive to the location where you want to run the app. Common choices:
+
+        - Your desktop
+        - A USB drive (for portability across machines)
+        - A shared network folder (for use by multiple operators)
+
+        The folder does not need to be in `Program Files` or any system directory.
+      </Step>
+      <Step title="Run the application">
+        Open the extracted folder and double-click **Hymnal Browser Lite.exe**.
+
+        The app starts immediately. No installation wizard or UAC prompt appears.
+      </Step>
+      <Step title="Complete first-run setup">
+        On the first launch, the app:
+
+        1. Creates the required data directories.
+        2. Generates a default configuration file at:
+
+        ```text
+        %PROGRAMDATA%\MSDAC Systems\Hymnal Browser Lite\settings.cfg
+        ```
+
+        3. Scans the hymnal package and builds search indexes.
+        4. Optionally checks GitHub for updates (enabled by default).
+
+        The main window appears once setup is complete. You can begin searching immediately.
+      </Step>
+    </Steps>
+
+    <Note>
+      The `bin/` folder inside the release ZIP includes **7z.exe** and **7z.dll**. These are bundled with the app and used to extract hymn presentation files. No separate 7-Zip installation is required.
+    </Note>
+  </Tab>
+  <Tab title="Run from source">
+    Run the app directly from AutoHotkey source files. This is intended for developers and contributors.
+
+    **Additional requirements:**
+
+    | Requirement | Details |
+    |---|---|
+    | [AutoHotkey v2](https://www.autohotkey.com/) | Required to execute `.ahk` scripts |
+    | AHK2ExtLib | Extended AutoHotkey utilities by @verdaderoken |
+    | KConfig | Configuration serializer/deserializer |
+    | SevenZip | AHK wrapper for extracting hymnal archives |
+
+    <Warning>
+      The three libraries — **AHK2ExtLib**, **KConfig**, and **SevenZip** — must be discoverable by AutoHotkey before running `main.ahk`. By default, AutoHotkey looks in `%A_MyDocuments%\AutoHotkey\Lib`. Copy or create symbolic links for `src/AHK2ExtLib`, `src/KConfig`, and `src/SevenZip` into that directory, or update the `#Include` paths in `main.ahk` to point at the corresponding folders under `src/`.
+    </Warning>
+
+    <Steps>
+      <Step title="Clone the repository">
+        ```bash
+        git clone https://github.com/msdacsystems/hymnalbrowser-lite.git
+        cd hymnalbrowser-lite
+        ```
+      </Step>
+      <Step title="Place library files">
+        Make the three AHK libraries available to AutoHotkey. The simplest approach is to create symbolic links:
+
+        ```powershell
+        $lib = "$env:USERPROFILE\Documents\AutoHotkey\Lib"
+        New-Item -ItemType SymbolicLink -Path "$lib\AHK2ExtLib" -Target "src\AHK2ExtLib"
+        New-Item -ItemType SymbolicLink -Path "$lib\KConfig"    -Target "src\KConfig"
+        New-Item -ItemType SymbolicLink -Path "$lib\SevenZip"   -Target "src\SevenZip"
+        ```
+
+        Alternatively, edit the `#Include` directives at the top of `main.ahk` to use relative paths into `src/`.
+      </Step>
+      <Step title="Run main.ahk">
+        Right-click `main.ahk` and select **Run Script**, or launch it from a terminal:
+
+        ```powershell
+        & "C:\Program Files\AutoHotkey\v2\AutoHotkey.exe" main.ahk
+        ```
+
+        The app starts in developer mode when run from source, enabling verbose logging and additional tray menu options.
+      </Step>
+    </Steps>
+  </Tab>
+</Tabs>
+
+## Configuration file
+
+After first run, the configuration file is located at:
+
+```text
+%PROGRAMDATA%\MSDAC Systems\Hymnal Browser Lite\settings.cfg
+```
+
+You can edit this file in any text editor. Missing keys are automatically added the next time the app starts. See the configuration reference for a full list of available options.

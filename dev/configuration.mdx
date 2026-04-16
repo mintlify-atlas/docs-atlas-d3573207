@@ -1,0 +1,115 @@
+---
+title: "Config class — settings load, merge, and upgrade"
+description: "Config (CF) manages settings.cfg using KConfig. It merges user values with defaults, auto-upgrades missing keys on startup, and exposes CF.SECTION.KEY access."
+---
+
+The `Config` class manages all user-facing and internal settings for Hymnal Browser Lite. It is instantiated once at startup and exposed globally as `CF`. Settings are stored on disk as an INI-style file at `%PROGRAMDATA%\MSDAC Systems\Hymnal Browser Lite\settings.cfg` and serialized using the **KConfig** library. Missing keys are automatically added the next time the app starts, so the on-disk file always stays in sync with the defaults defined in source.
+
+<Tip>
+  Access any setting anywhere in the codebase using `CF.SECTION.KEY` — for example, `CF.MAIN.VERBOSE_LOG` or `CF.WINDOW.ALWAYS_ON_TOP`.
+</Tip>
+
+## Initialization
+
+`Config.__New()` runs once during startup. Its behavior depends on whether `settings.cfg` already exists:
+
+- **File missing** — calls `GenerateDefaults()`, which writes the default values to disk via `KConfig.Dump()` and then auto-reloads.
+- **File present** — calls `LoadDefaults(true)` first to pre-populate all keys with their defaults (including hidden ones), then calls `Load()` to overlay the saved user values.
+
+```ahk
+; Simplified __New() logic
+__New() {
+    if !FileExist(Config.FILE) {
+        this.GenerateDefaults()        ; write defaults, then reload
+    } else {
+        this.LoadDefaults(true)        ; populate instance with all defaults
+        this.Load()                    ; overlay with saved user values
+    }
+}
+```
+
+## Key methods
+
+### Load()
+
+Reads `settings.cfg` via `KConfig.Read()`, stores the result in the private property `__CFG`, then passes the parsed object to `ApplyData()`. If the file exists but is empty, `GenerateDefaults()` is called instead.
+
+### GetDefaults(includeHidden, hiddenOnly)
+
+Returns an object containing the canonical default values. Two internal containers are used:
+
+- **`DEF`** — visible settings written to `settings.cfg`.
+- **`HID`** — hidden settings the system needs at runtime but that are intentionally omitted from the disk file (for example, debounce timers and internal limits).
+
+When `includeHidden` is `true`, hidden keys are merged into `DEF` before the object is returned. When `hiddenOnly` is `true`, only `HID` is returned.
+
+### ApplyData(configObject)
+
+Merges an incoming config object onto the `Config` instance. For each section that is itself an object, `ApplyData` retrieves the corresponding defaults and calls `ObjectMerge()` so that any key present in the defaults but absent in the saved file is restored automatically. If any defaults were injected during the merge, `Dump()` is called immediately so the on-disk copy reflects the additions.
+
+### Dump()
+
+Serializes the current instance properties back to `settings.cfg` via `KConfig.Dump()`. The method first builds a filtered copy of the instance, then removes the hidden keys before writing.
+
+<Note>
+  Properties whose names begin with `__` (double underscore) are treated as private and are excluded from `Dump()`. For example, `__CFG` holds the raw backup of the last loaded config object and is never written to disk.
+</Note>
+
+### GenerateDefaults(autoReload)
+
+Writes a fresh `settings.cfg` from `GetDefaults()`. If the required parent directories do not yet exist, `System.VerifyDirectories()` is called before retrying. When `autoReload` is `true` (the default), `LoadDefaults(true)` is called immediately after writing so the instance is ready to use.
+
+## Settings reference
+
+### Visible settings
+
+These keys are written to `settings.cfg` and can be edited by the user.
+
+| Section | Key | Type | Default | Description |
+|---------|-----|------|---------|-------------|
+| `MAIN` | `VERBOSE_LOG` | bool | `false` | Show debug-level log entries |
+| `MAIN` | `CHECK_UPDATES` | bool | `true` | Query GitHub for new releases on startup |
+| `WINDOW` | `ALWAYS_ON_TOP` | bool | `true` | Keep main window above others |
+| `WINDOW` | `XPOS` | int | `0` | Saved window X coordinate |
+| `WINDOW` | `YPOS` | int | `0` | Saved window Y coordinate |
+| `WINDOW` | `MON` | int | `1` | Preferred monitor number |
+| `LAUNCH` | `FOCUS_BACK` | bool | `false` | Return focus to app after launching |
+| `LAUNCH` | `TYPE` | int | `0` | `0` = open normally, `1` = slideshow mode |
+
+### Hidden settings
+
+These keys exist on the `Config` instance at runtime but are excluded from `settings.cfg`.
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `TME_QUERY` | `1` | Debounce time in seconds before a search query is counted |
+| `TEMP.MAX_RECENT` | `20` | Maximum number of temporary PPTX files kept in the temp folder |
+| `HYMNAL.PACKAGE` | `hymns.sda` | Filename of the hymnal database to locate at startup |
+
+## Adding a new config key
+
+<Steps>
+  <Step title="Open GetDefaults()">
+    In `src/config.ahk`, locate the `GetDefaults()` method. Add your key to the `DEF` object (visible) or the `HID` object (hidden, not written to disk).
+
+    ```ahk
+    ; Visible key example
+    DEF.MAIN.MY_NEW_KEY := "default_value"
+
+    ; Hidden key example
+    HID.MY_SECTION.MY_HIDDEN_KEY := 42
+    ```
+  </Step>
+  <Step title="Restart the app">
+    On the next startup, `ApplyData()` detects that the key is missing from the saved file, injects the default, and calls `Dump()` automatically. No manual migration is needed.
+  </Step>
+  <Step title="Access the value">
+    Read or write the setting anywhere via `CF.SECTION.KEY`:
+
+    ```ahk
+    if CF.MAIN.MY_NEW_KEY = "default_value" {
+        ; do something
+    }
+    ```
+  </Step>
+</Steps>
